@@ -1,7 +1,7 @@
 -- ============================================================
 -- SPPD Mutasi JM-Click · Fungsi reset_demo()
 -- Dipanggil tombol "Reset data demo" di halaman login (POST /rest/v1/rpc/reset_demo).
--- Jalankan SETELAH semua file SQL tahap (tahap1-4, file-kk, tpp1-karyawan, ...).
+-- Jalankan SETELAH semua file SQL tahap (tahap1-4, file-kk, tpp1-karyawan, tpp2-hcis, tpp3-titik, ...).
 -- Setiap kali file tahap baru dijalankan, jalankan ulang file ini.
 -- Cara pakai: Supabase > SQL Editor > New query > paste semua > Run
 --
@@ -50,9 +50,12 @@ begin
   -- Tahap 3 (dilewati kalau tabelnya belum dibuat)
   if to_regclass('public.tiket_pp') is not null then
     -- Pulang = kantor baru -> domisili (tgl_pulang); Pergi = domisili -> kantor baru (tgl_pergi)
+    -- Kereta (Eksekutif): Surabaya Gubeng (SGU, titik 14) <-> Gresik Indro (IDO, titik 21)
     insert into tiket_pp (id, no_tpp, pengajuan_id, skema, alat_transportasi, triwulan, tahun, jarak_km, asal, tujuan,
+                          titik_kantor_id, titik_domisili_id,
                           tgl_pulang, jam_pulang, tgl_pergi, jam_pergi, nominal_pulang, nominal_pergi, status, diajukan_pada) values
-     (1,'TPP-2026-00018',3,'reimburse','Bus',4,2026,27.4,'sby','Kab. Gresik, Jawa Timur',
+     (1,'TPP-2026-00018',3,'reimburse','Kereta',4,2026,27.4,'sby','Kab. Gresik, Jawa Timur',
+      14,21,
       '2026-11-20',null,'2026-11-22',null,450000,450000,'Diajukan','2026-11-22');
   end if;
   if to_regclass('public.rab') is not null then

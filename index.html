@@ -664,7 +664,7 @@ function sbSaveChecklist(sub,c){
 /* Pulang = kantor baru → domisili (tgl_pulang); Pergi = domisili → kantor baru (tgl_pergi) */
 function tppFromRow(x){
   return {id:x.id, no:x.no_tpp, skema:x.skema==="dipesankan_kantor"?"kantor":"reimburse", alat:x.alat_transportasi, kelas:x.kelas,
-    tw:x.triwulan, th:x.tahun, jarak:x.jarak_km, asal:x.asal, tujuan:x.tujuan, rute:kantorNama(x.asal)+" → "+x.tujuan,
+    tw:x.triwulan, th:x.tahun, jarak:x.jarak_km, asal:x.asal, tujuan:x.tujuan, rute:kantorNama(x.asal)+" → "+x.tujuan, tKantor:x.titik_kantor_id, tDom:x.titik_domisili_id,
     pulang:x.tgl_pulang, jamPulang:x.jam_pulang, pergi:x.tgl_pergi, jamPergi:x.jam_pergi,
     nomPulang:+x.nominal_pulang||0, nomPergi:+x.nominal_pergi||0, total:(+x.nominal_pulang||0)+(+x.nominal_pergi||0),
     diajukan:x.diajukan_pada, status:x.status,
@@ -767,7 +767,8 @@ var TPP_HC_SELECT = "*,dokumen(jenis,nama_file),rab_tpp(*,dokumen_pengadaan(*)),
 function one(x){ return Array.isArray(x)?(x[0]||null):(x||null); }
 function hhmm(t){ return t?String(t).slice(0,5):""; }
 function kotaOf(kode){ var k=kantor(kode); return k?k.q:kantorNama(kode); }
-function tppRuteTxt(t, leg){ return leg==="pulang"?kotaOf(t.kantor)+" – "+t.domisili:t.domisili+" – "+kotaOf(t.kantor); }
+function tppRuteTxt(t, leg){ return ruteTitik(t.tKantor,t.tDom,leg)||(leg==="pulang"?kotaOf(t.kantor)+" → "+t.domisili:t.domisili+" → "+kotaOf(t.kantor)); }
+function tppObjHc(sub){ var o={}; Object.keys(sub.tp).forEach(function(k){ o[k]=sub.tp[k]; }); o.no=sub.ticket; o.docs=sub.form.docs; return o; }
 function hariTgl(iso, jam){ if(!iso) return "-"; var d=new Date(iso+"T00:00:00"); return d.toLocaleDateString("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+(jam?" · "+jam:""); }
 function sbLoadTppHc(old){
   return sb("tiket_pp?select="+TPP_HC_SELECT+"&order=diajukan_pada.desc,id.desc").then(function(rows){
@@ -787,7 +788,7 @@ function tppSubFromRow(r, loc){
     statusIdx:r.status==="Diajukan"?0:1, tahap:Math.max(0,HC_STAGES.indexOf(r.tahap_hcis)), sk:sk.no_sk, history:[], sppdNo:sp.no_pengajuan,
     emp:{nama:k.nama, npp:sp.npp, jabatan:sk.jabatan_baru, level:k.level, grade:k.grade},
     form:{asal:r.asal, tujuan:r.asal, bawa:"tidak", anggota:[], bantuanSekolah:false, docs:docs},
-    tp:{skema:r.skema==="dipesankan_kantor"?"kantor":"reimburse", alat:r.alat_transportasi, kelas:r.kelas, tw:r.triwulan, th:r.tahun, jarak:r.jarak_km,
+    tp:{skema:r.skema==="dipesankan_kantor"?"kantor":"reimburse", alat:r.alat_transportasi, kelas:r.kelas, tw:r.triwulan, th:r.tahun, jarak:r.jarak_km, tKantor:r.titik_kantor_id, tDom:r.titik_domisili_id,
       kantor:r.asal, domisili:r.tujuan, pulang:r.tgl_pulang, jamPulang:hhmm(r.jam_pulang), pergi:r.tgl_pergi, jamPergi:hhmm(r.jam_pergi),
       nomPulang:+r.nominal_pulang||0, nomPergi:+r.nominal_pergi||0, opPulang:r.operator_pulang, rutePulang:r.rute_pulang, biayaPulang:r.biaya_pulang,
       opPergi:r.operator_pergi, rutePergi:r.rute_pergi, biayaPergi:r.biaya_pergi, eticketAt:r.eticket_terbit_pada, status:r.status},
@@ -992,11 +993,12 @@ function vHcCaseTpp(sub){
   var e=subEmp(sub), c=hcCase(sub.ticket), st=c.stage, t=sub.tp, kn=t.skema==="kantor", tk=esc(sub.ticket);
   var h=hdr("Tiket PP · "+e.nama,"HCIS / Antrian SPPD Mutasi / "+sub.ticket)+'<div class="card">'+hcStepper(st)+'</div>';
   var data=[["Nomor",'<span style="font-size:12px">'+tk+'</span> <span class="chip">Tiket PP</span>'],["SPPD terkait",esc(sub.sppdNo||"-")],["Nama / NPP",esc(e.nama)+" / "+esc(e.npp)],["Jabatan baru",esc(e.jabatan)],["Grade / Level",esc(e.grade)+" / "+esc(e.level)],
-    ["Jenis",kn?"Dipesankan kantor":"Reimburse"],["Transportasi",esc(t.alat)+" · kelas "+esc(t.kelas||kelasOf(t.alat))],["Triwulan",twLabel(t.tw,t.th)],["Lokasi unit kerja",esc(kantorNama(t.kantor))],["Domisili",esc(t.domisili)],["Jarak tempuh",t.jarak?km(t.jarak):"-"],
-    ["Pulang",esc(tppRuteTxt(t,"pulang"))+'<br><span class="sub small">'+esc(hariTgl(t.pulang,t.jamPulang))+'</span>'],["Pergi",esc(tppRuteTxt(t,"pergi"))+'<br><span class="sub small">'+esc(hariTgl(t.pergi,t.jamPergi))+'</span>']];
+    ["Jenis",kn?"Dipesankan kantor":"Reimburse"],["Transportasi",esc(t.alat)+" · "+esc(t.kelas||kelasOf(t.alat))],["Triwulan",twLabel(t.tw,t.th)],["Lokasi unit kerja",esc(kantorNama(t.kantor))],["Domisili",esc(t.domisili)],["Jarak tempuh",t.jarak?km(t.jarak):"-"],
+    ["Pulang",esc(t.rutePulang||tppRuteTxt(t,"pulang"))+'<br><span class="sub small">'+esc(hariTgl(t.pulang,t.jamPulang))+'</span>'],["Pergi",esc(t.rutePergi||tppRuteTxt(t,"pergi"))+'<br><span class="sub small">'+esc(hariTgl(t.pergi,t.jamPergi))+'</span>']];
   if(!kn) data.push(["Nominal diajukan",rp(t.nomPulang+t.nomPergi)]);
   else if(t.eticketAt) data.push(["Biaya tiket",rp((+t.biayaPulang||0)+(+t.biayaPergi||0))]);
   data.push(["Diajukan",esc(sub.created)]);
+  if(etkAvail(tppObjHc(sub))) data.push(["E-ticket",'<button class="link" style="padding:0" data-act="hcetk" data-t="'+tk+'">Lihat e-ticket</button>']);
   var kdocs=[["sk","SK Mutasi","Data Karyawan"],["kk","Kartu Keluarga","Data Karyawan"],["rek","Foto rekening payroll","pengajuan SPPD"]].concat(kn?[]:[["tiket_pulang","E-ticket pulang"],["bukti_pulang","Bukti transaksi pulang"],["tiket_pergi","E-ticket pergi"],["bukti_pergi","Bukti transaksi pergi"]]);
   var hdocs=kn?[["tiket_pulang","E-ticket pulang"],["tiket_pergi","E-ticket pergi"],["tagihan_travel","Tagihan travel agent"]]:[];
   function dl(list){ return '<div class="stack" style="gap:6px">'+list.filter(function(d){ return sub.form.docs[d[0]]; }).map(function(d){ return '<div class="row between"><span class="small">'+esc(d[1])+(d[2]?' <span class="sub" style="font-size:11px">· '+d[2]+'</span>':'')+'</span><button class="link" style="padding:0;font-size:12px" data-act="hcfile" data-t="'+tk+'" data-k="'+d[0]+'">Lihat</button></div>'; }).join("")+'</div>'; }
@@ -1056,7 +1058,7 @@ function tppEticketLines(s, leg){
   var pul=leg==="pulang";
   return ["E-TICKET (CONTOH DUMMY - BUKAN TIKET ASLI)","","Nomor Tiket PP : "+s.no+" ("+twLabel(tppTw(s).tw,tppTw(s).th)+")","Penumpang      : "+EMP.nama+" / NPP "+EMP.npp,
     "Perjalanan     : "+(pul?"Pulang (kantor baru -> domisili)":"Pergi (domisili -> kantor baru)"),"Operator       : "+((pul?s.opPulang:s.opPergi)||"-"),
-    "Rute           : "+((pul?s.rutePulang:s.rutePergi)||"-"),"Keberangkatan  : "+fmtDate(pul?s.pulang:s.pergi)+" "+hhmm(pul?s.jamPulang:s.jamPergi),
+    "Rute           : "+((pul?s.rutePulang:s.rutePergi)||ruteTitik(s.tKantor,s.tDom,leg)||"-"),"Keberangkatan  : "+fmtDate(pul?s.pulang:s.pergi)+" "+hhmm(pul?s.jamPulang:s.jamPergi),
     "Transportasi   : "+s.alat+" kelas "+(s.kelas||kelasOf(s.alat)),"","Dipesankan oleh HCIS PT Jasa Marga (Persero) Tbk - prototipe JM-Click."];
 }
 function tppDownload(no, leg){
@@ -1542,7 +1544,7 @@ function vPanduan(){
     h+='<div class="actions"><button class="btn pri" data-act="sppd">Mulai Pengajuan SPPD Mutasi</button></div>';
   } else {
     h+='<div class="g2"><div class="card stack"><span class="sec">Siapa yang bisa mengajukan</span><ul class="plist"><li>Karyawan mutasi yang <b>tidak membawa keluarga</b> dan SPPD Mutasi-nya sudah dikirim.</li><li>Tiket PP pertama diajukan <b>paling lambat 7 hari</b> setelah SPPD Mutasi diajukan.</li><li>Hanya bisa diajukan <b>1x per triwulan</b> (TW I–IV tahun berjalan). Sistem mengirim notifikasi saat triwulan baru dimulai.</li><li>Tidak perlu approval atasan unit kerja; pengajuan langsung masuk ke antrean HCIS.</li></ul></div>'+
-      '<div class="card stack"><span class="sec">Rute & transportasi</span><ul class="plist"><li><b>Pulang</b> = kantor baru → domisili (berangkat ke keluarga). <b>Pergi</b> = domisili → kantor baru (kembali bertugas).</li><li>Domisili diambil dari data HCIS, wajib dikonfirmasi, dan tidak bisa diubah. Jika tidak sesuai, hubungi HCS.</li><li>Alat transportasi: Pesawat (kelas Ekonomi), Kereta atau Bus (kelas Eksekutif). Kelas otomatis, tidak bisa diubah.</li></ul></div></div>'+
+      '<div class="card stack"><span class="sec">Rute & transportasi</span><ul class="plist"><li><b>Pulang</b> = kantor baru → domisili (berangkat ke keluarga). <b>Pergi</b> = domisili → kantor baru (kembali bertugas).</li><li>Domisili diambil dari data HCIS, wajib dikonfirmasi, dan tidak bisa diubah. Jika tidak sesuai, hubungi HCS.</li><li>Alat transportasi hanya Pesawat (kelas Ekonomi) atau Kereta (kelas Eksekutif). Kelas otomatis, tidak bisa diubah.</li><li>Rute memakai bandara / stasiun terdekat, mis. Semarang (SRG) → Solo (SOC). Dipesankan kantor memakai titik utama; reimburse boleh memilih kalau kota punya lebih dari satu.</li></ul></div></div>'+
       '<div class="card stack"><span class="sec">Dua skema pengajuan</span><div class="tblw"><table class="ftable"><thead><tr><th>Skema</th><th>Yang diisi karyawan</th><th>Hasil</th></tr></thead><tbody>'+
       '<tr><td class="n">Dipesankan kantor</td><td>Alat transportasi, tanggal & jam pulang, tanggal & jam pergi</td><td>HCIS memesan tiket; e-ticket bisa diunduh di halaman Tiket PP setelah terbit</td></tr>'+
       '<tr><td class="n">Reimburse</td><td>Alat transportasi, tanggal pulang & pergi, nominal tiap perjalanan, e-ticket dan bukti transaksi untuk pulang dan pergi (PDF/JPG/PNG, maks. 10 MB)</td><td>Nominal diganti setelah diverifikasi HCIS</td></tr>'+
@@ -1734,11 +1736,28 @@ function vDetail(){
    "Pergi" = domisili → kantor baru (kembali bertugas). Urutan selalu Pulang lalu Pergi.
    Kuota: 1x per triwulan (TW I–IV tahun berjalan). TPP pertama paling lambat 7 hari setelah SPPD diajukan. */
 var TDOCS = {t_tiket_pulang:"E-ticket pulang", t_bukti_pulang:"Bukti transaksi pulang", t_tiket_pergi:"E-ticket pergi", t_bukti_pergi:"Bukti transaksi pergi"};
-/* Alat transportasi → kelas tiket (otomatis, tidak bisa diubah karyawan). Kapal belum diatur. */
-var ALAT = [["Pesawat","Ekonomi","Transportasi udara"],["Kereta","Eksekutif","Transportasi darat"],["Bus","Eksekutif","Transportasi darat"]];
+/* Alat transportasi → kelas tiket (otomatis, tidak bisa diubah karyawan). Hanya Pesawat Ekonomi & Kereta Eksekutif. */
+var ALAT = [["Pesawat","Ekonomi"],["Kereta","Eksekutif"]];
 function kelasOf(a){ var x=ALAT.filter(function(r){ return r[0]===a; })[0]; return x?x[1]:""; }
 var HOME = {nama:"Kab. Klaten, Jawa Tengah", q:"Klaten, Jawa Tengah"};
 var TPP_JARAK = null;   /* {km, sumber, dicek} dari tabel jarak_domisili (kantor baru → domisili) */
+/* Titik keberangkatan/kedatangan (tabel titik_transportasi): bandara / stasiun per kota, dimuat saat login */
+var TITIK = [];
+function sbLoadTitik(){ return sb("titik_transportasi?select=*&order=kota,jenis,urutan").then(function(r){ TITIK=r||[]; }); }
+function titikList(kota, jenis){ return TITIK.filter(function(t){ return t.kota===kota && t.jenis===jenis; }).sort(function(a,b){ return a.urutan-b.urutan; }); }
+function titikById(id){ return id?TITIK.filter(function(t){ return String(t.id)===String(id); })[0]||null:null; }
+function titikTxt(t){ return t?t.label+" ("+t.kode+")":"-"; }
+function kotaKantor(kode){ var k=kantor(kode); return k?k.q:""; }
+/* Pulang = titik kantor baru → titik domisili; Pergi = kebalikannya */
+function ruteTitik(tk, td, leg){ var a=titikById(tk), b=titikById(td); if(!a||!b) return null; return leg==="pulang"?titikTxt(a)+" → "+titikTxt(b):titikTxt(b)+" → "+titikTxt(a); }
+/* Dipesankan kantor: selalu titik utama (urutan 1). Reimburse: boleh memilih kalau kota punya >1 titik. */
+function tppSyncTitik(f){
+  if(!f.alat){ f.tKantor=""; f.tDom=""; return; }
+  var lk=titikList(kotaKantor(SK.tujuan), f.alat), ld=titikList(HOME.nama, f.alat);
+  var ok=function(l,id){ return l.some(function(t){ return String(t.id)===String(id); }); };
+  if(f.skema!=="reimburse" || !ok(lk,f.tKantor)) f.tKantor=lk[0]?String(lk[0].id):"";
+  if(f.skema!=="reimburse" || !ok(ld,f.tDom)) f.tDom=ld[0]?String(ld[0].id):"";
+}
 function emptyTpp(){ return {skema:"", alat:"", pulang:"", jamPulang:"", pergi:"", jamPergi:"", nomPulang:"", nomPergi:"", docs:{t_tiket_pulang:null, t_bukti_pulang:null, t_tiket_pergi:null, t_bukti_pergi:null}}; }
 function isoToday(){ var d=new Date(); return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
 function addMonths(iso,n){
@@ -1771,8 +1790,8 @@ function lastTpp(){ var l=null; S.tpp.subs.forEach(function(s){ if(!l || s.diaju
 function nextTpp(){ return usedThisTw()?twNextStart():null; }
 function canTpp(){ return !tppExpired() && !usedThisTw(); }
 function baseKantor(f){ return SK.tujuan; }
-function routePulang(){ return kantorNama(SK.tujuan)+" → "+HOME.nama; }
-function routePergi(){ return HOME.nama+" → "+kantorNama(SK.tujuan); }
+function routePulang(f){ f=f||S.tf; return (f&&ruteTitik(f.tKantor,f.tDom,"pulang"))||kantorNama(SK.tujuan)+" → "+HOME.nama; }
+function routePergi(f){ f=f||S.tf; return (f&&ruteTitik(f.tKantor,f.tDom,"pergi"))||HOME.nama+" → "+kantorNama(SK.tujuan); }
 function homeMaps(f){ return "https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(kantor(baseKantor(f)).q)+"&destination="+encodeURIComponent(HOME.q)+"&travelmode=driving"; }
 function jarakTxt(){ return TPP_JARAK?km(TPP_JARAK.km):"-"; }
 function sbLoadJarakDom(){
@@ -1819,12 +1838,56 @@ function vTppHome(){
 function tppHistory(){
   var h='<div class="card stack"><span class="sec">Riwayat Pengajuan Tiket PP</span>';
   if(!S.tpp.subs.length) return h+'<p class="sub" style="margin:0">Belum ada pengajuan.</p></div>';
-  h+='<div class="tblw"><table class="ftable"><thead><tr><th>Nomor</th><th>Triwulan</th><th>Jenis</th><th>Transportasi</th><th>Pulang</th><th>Pergi</th><th>Nominal</th><th>E-ticket</th><th>Status</th></tr></thead><tbody>';
+  h+='<div class="tblw"><table class="ftable"><thead><tr><th>No. TPP</th><th>Periode</th><th>Pulang – pergi</th><th>Jenis</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
   S.tpp.subs.slice().sort(function(a,b){return a.diajukan<b.diajukan?1:-1;}).forEach(function(s){
     var x=tppTw(s);
-    h+='<tr><td class="n">'+esc(s.no)+'<span class="sub small" style="display:block">Diajukan '+fmtDate(s.diajukan)+'</span></td><td>'+twLabel(x.tw,x.th)+'</td><td>'+(s.skema==="kantor"?'Dipesankan kantor':'Reimburse')+'</td><td>'+esc(s.alat||"-")+(s.kelas?'<span class="sub small" style="display:block">Kelas '+esc(s.kelas)+'</span>':'')+'</td><td>'+fmtDate(s.pulang)+'</td><td>'+fmtDate(s.pergi)+'</td><td>'+(s.skema==="reimburse"?rp(s.total):'-')+'</td><td>'+(s.skema!=="kantor"?'<span class="sub small">Diunggah sendiri</span>':(s.eticketAt&&s.docs&&s.docs.tiket_pulang?'<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="tppdl" data-no="'+esc(s.no)+'" data-leg="pulang">Unduh pulang</button><button class="btn sm" data-act="tppdl" data-no="'+esc(s.no)+'" data-leg="pergi">Unduh pergi</button></div>':'<span class="sub small">Menunggu HCIS</span>'))+'</td><td><span class="chip '+(s.status==="Selesai"?'ok':(s.status==="Ditolak"?'bad':''))+'">'+esc(s.status)+'</span></td></tr>';
+    h+='<tr><td class="n">'+esc(s.no)+'</td><td>'+twLabel(x.tw,x.th)+'</td><td>'+fmtDate(s.pulang)+' – '+fmtDate(s.pergi)+'</td><td>'+(s.skema==="kantor"?'Dipesankan kantor':'Reimburse')+'</td><td><span class="chip '+(s.status==="Selesai"?'ok':(s.status==="Ditolak"?'bad':''))+'">'+esc(s.status)+'</span></td>'+
+      '<td><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="tppview" data-no="'+esc(s.no)+'">Lihat detail</button>'+(etkAvail(s)?'<button class="btn sm" data-act="tppetk" data-no="'+esc(s.no)+'">Lihat e-ticket</button>':'')+'</div></td></tr>';
   });
   return h+'</tbody></table></div></div>';
+}
+/* Detail Tiket PP untuk karyawan */
+function vTppDetail(){
+  var s=S.tpp.subs.filter(function(x){ return x.no===S.tppDetail; })[0]; if(!s) return vTppHome();
+  var x=tppTw(s), kn=s.skema==="kantor", av=etkAvail(s);
+  var r=[["TW pengajuan",twLabel(x.tw,x.th)],["Jenis",kn?"Dipesankan kantor":"Reimburse"],["Alat transportasi",esc(s.alat)+' · '+esc(s.kelas||kelasOf(s.alat))],["Lokasi unit kerja",esc(kantorNama(s.asal))],["Domisili",esc(s.tujuan)],["Jarak tempuh",s.jarak?km(s.jarak):"-"],
+    ["Pulang",esc(s.rutePulang||routePulang(s))+'<br><span class="sub small">'+fmtDate(s.pulang)+(s.jamPulang?' · '+esc(hhmm(s.jamPulang)):'')+(s.opPulang?' · '+esc(s.opPulang):'')+'</span>'],
+    ["Pergi",esc(s.rutePergi||routePergi(s))+'<br><span class="sub small">'+fmtDate(s.pergi)+(s.jamPergi?' · '+esc(hhmm(s.jamPergi)):'')+(s.opPergi?' · '+esc(s.opPergi):'')+'</span>']];
+  if(!kn) r.push(["Nominal diajukan",'<b>'+rp(s.total)+'</b>']);
+  r.push(["Diajukan",fmtDate(s.diajukan)]);
+  var h=hdr("Detail Tiket PP","Travel Management / Tiket Pulang Pergi / Detail")+
+    '<div class="card stack" style="gap:6px"><div class="row between"><b class="mono">'+esc(s.no)+'</b><span class="chip '+(s.status==="Selesai"?'ok':(s.status==="Ditolak"?'bad':''))+'">'+esc(s.status)+'</span></div><span class="sub">'+(kn?'Tiket dipesankan HCIS':'Reimburse')+' · '+twLabel(x.tw,x.th)+'</span></div>'+
+    '<div class="g2"><div class="stack"><div class="sec">Data pengajuan</div><div class="card">'+rows(r)+'</div></div><div class="stack"><div class="sec">E-ticket</div><div class="card stack">';
+  if(av) h+='<p class="sub" style="margin:0">'+(kn?'E-ticket diterbitkan HCIS '+esc(tsDate(s.eticketAt))+'.':'E-ticket yang Anda unggah.')+'</p><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="tppetk" data-no="'+esc(s.no)+'">Lihat e-ticket</button>'+
+    (kn?'<button class="btn" data-act="tppdl" data-no="'+esc(s.no)+'" data-leg="pulang">Unduh PDF pulang</button><button class="btn" data-act="tppdl" data-no="'+esc(s.no)+'" data-leg="pergi">Unduh PDF pergi</button>':'')+'</div>';
+  else h+='<p class="sub" style="margin:0">E-ticket muncul di sini setelah HCIS memesankan tiket dan menerbitkannya. Anda juga mendapat notifikasi.</p>';
+  if(!kn && s.docs) h+='<div class="stack" style="gap:4px">'+[["tiket_pulang","E-ticket pulang"],["bukti_pulang","Bukti transaksi pulang"],["tiket_pergi","E-ticket pergi"],["bukti_pergi","Bukti transaksi pergi"]].filter(function(d){ return s.docs[d[0]]; }).map(function(d){ return '<div class="row between small"><span>'+d[1]+'</span><span class="sub">'+esc(s.docs[d[0]])+'</span></div>'; }).join("")+'</div>';
+  return h+'</div></div></div><div class="actions"><button class="btn" data-act="tpp">Kembali ke Tiket PP</button></div>';
+}
+/* ---------- Pratinjau e-ticket (contoh; pulang & pergi) ---------- */
+function etkAvail(o){ return o.skema==="kantor"?!!o.eticketAt:!!(o.docs&&o.docs.tiket_pulang&&o.docs.tiket_pergi); }
+function etkPage(o, leg, nama, npp){
+  try{
+    var pul=leg==="pulang", a=titikById(o.tKantor), b=titikById(o.tDom), from=pul?a:b, to=pul?b:a;
+    var c=document.createElement("canvas"); c.width=600; c.height=800; var x=c.getContext("2d");
+    x.fillStyle="#ffffff"; x.fillRect(0,0,600,800); x.fillStyle="#002A5C"; x.fillRect(0,0,600,90);
+    x.fillStyle="#ffffff"; x.font="bold 24px sans-serif"; x.fillText("E-TICKET "+(pul?"PULANG":"PERGI"),30,48); x.font="15px sans-serif"; x.fillText("Contoh dummy · bukan tiket asli",30,74);
+    x.fillStyle="#08578F"; x.font="bold 54px sans-serif"; x.fillText((from?from.kode:"—")+"  →  "+(to?to.kode:"—"),30,180);
+    x.fillStyle="#14213a"; x.font="17px sans-serif"; x.fillText((from?from.nama:"-"),30,214); x.fillText("→ "+(to?to.nama:"-"),30,240);
+    var rowsE=[["Penumpang",nama+" / NPP "+npp],["Nomor Tiket PP",o.no],["Perjalanan",pul?"Pulang (kantor baru → domisili)":"Pergi (domisili → kantor baru)"],
+      ["Tanggal",fmtDate(pul?o.pulang:o.pergi)+((pul?o.jamPulang:o.jamPergi)?"  ·  "+hhmm(pul?o.jamPulang:o.jamPergi):"")],["Transportasi",o.alat+" · "+(o.kelas||kelasOf(o.alat))],
+      o.skema==="kantor"?["Operator",(pul?o.opPulang:o.opPergi)||"-"]:["File diunggah",(o.docs&&o.docs[pul?"tiket_pulang":"tiket_pergi"])||"-"],
+      ["Dipesankan oleh",o.skema==="kantor"?"HCIS PT Jasa Marga (Persero) Tbk":"Karyawan (reimburse)"]];
+    var y=300; rowsE.forEach(function(r){ x.fillStyle="#5a6579"; x.font="15px sans-serif"; x.fillText(r[0],30,y); x.fillStyle="#14213a"; x.font="bold 17px sans-serif"; x.fillText(String(r[1]).slice(0,48),210,y); y+=46; });
+    x.strokeStyle="#dde3ec"; x.setLineDash([8,6]); x.beginPath(); x.moveTo(30,y+6); x.lineTo(570,y+6); x.stroke(); x.setLineDash([]);
+    x.fillStyle="#9aa6bb"; x.font="14px sans-serif"; x.fillText("Prototipe JM-Click · data contoh",30,770);
+    return c.toDataURL("image/png");
+  }catch(e){ return null; }
+}
+function etkPreview(o, nama, npp){
+  var key="etk_"+o.no, imgs=[etkPage(o,"pulang",nama,npp), etkPage(o,"pergi",nama,npp)];
+  S.files[key]={name:"E-ticket "+o.no+" (pulang & pergi)", type:"dummy", thumb:imgs[0], pages:2, imgs:imgs, label:"E-ticket "+o.no};
+  S.preview=key; render();
 }
 function tStepper(){
   var names=["Jenis & Rute","Jadwal & Dokumen","Review"], cur=S.tstep, h='<div class="steps" style="grid-template-columns:repeat(3,1fr)">';
@@ -1857,6 +1920,19 @@ function tppSysCards(){
     return '<div class="stack" style="gap:6px"><div class="doclab">'+esc(d[2])+'</div>'+(d[3]?'<div class="file"><span class="fi">'+esc(fx)+'</span><span class="grow"><b>'+esc(d[3])+'</b><span class="sub small"><span class="chip ok" style="font-size:11px;padding:1px 8px">Dari sistem</span> '+esc(d[4])+'</span></span><button class="btn sm" type="button" data-act="preview" data-k="'+d[0]+'">Lihat</button></div>':'<div class="file"><span class="grow sub small">Belum tersedia. Hubungi HC.</span></div>')+'</div>';
   }).join("")+'</div>';
 }
+/* Pilihan titik keberangkatan/kedatangan sesuai alat transportasi */
+function titikFields(f){
+  if(!f.alat) return '';
+  var reim=f.skema==="reimburse";
+  function fld(lbl, list, key){
+    var cur=titikById(f[key]);
+    if(!list.length) return '<label class="f">'+lbl+'<input type="text" readonly value="Belum tersedia untuk '+esc(f.alat.toLowerCase())+'"></label>';
+    if(reim && list.length>1) return '<label class="f" for="tt'+key+'">'+lbl+'<select id="tt'+key+'" data-t="'+key+'">'+list.map(function(t){ return '<option value="'+t.id+'"'+(String(t.id)===String(f[key])?' selected':'')+'>'+esc(t.nama)+' ('+esc(t.kode)+')</option>'; }).join("")+'</select></label>';
+    return '<label class="f">'+lbl+'<input type="text" readonly value="'+esc(cur?cur.nama+' ('+cur.kode+')':'-')+'"></label>'+(list.length>1?'<span class="sub small">Dipesankan kantor memakai titik utama. Pilih reimburse kalau ingin titik lain.</span>':'');
+  }
+  return '<div class="g2">'+fld((f.alat==="Pesawat"?"Bandara":"Stasiun")+" di kota kantor baru", titikList(kotaKantor(SK.tujuan), f.alat), "tKantor")+
+    fld((f.alat==="Pesawat"?"Bandara":"Stasiun")+" di domisili", titikList(HOME.nama, f.alat), "tDom")+'</div>';
+}
 function routeCard(f){
   return '<div class="stack" style="gap:8px;background:var(--soft);border-radius:10px;padding:10px 12px"><div><span class="sub small">Pulang (berangkat ke keluarga)</span><b style="display:block;font-size:13px">'+esc(routePulang())+'</b></div><div><span class="sub small">Pergi (kembali bertugas)</span><b style="display:block;font-size:13px">'+esc(routePergi())+'</b></div><span class="src"><a href="'+homeMaps(f)+'" target="_blank" rel="noopener">Cek rute real-time di Google Maps ↗</a></span></div>';
 }
@@ -1864,10 +1940,10 @@ function vTppForm(){
   var f=S.tf, c=twNow(), h=hdr("Ajukan Tiket PP","Travel Management / Tiket Pulang Pergi / Pengajuan")+'<div class="card">'+tStepper()+'</div>'+tErrBox();
   if(S.tstep===1){
     h+='<div class="sec">Jenis pengajuan</div><div class="g2">'+
-      '<button class="opt'+(f.skema==="kantor"?' on':'')+'" data-act="tskema" data-v="kantor"><span class="ic">'+ic("brief",18)+'</span><span><b>Dipesankan kantor</b><span class="sub">Kantor yang memesan tiket. Anda cukup isi tanggal & jam pulang dan pergi. E-ticket dikirim HCIS setelah terbit.</span></span></button>'+
-      '<button class="opt'+(f.skema==="reimburse"?' on':'')+'" data-act="tskema" data-v="reimburse"><span class="ic">'+ic("ticket",18)+'</span><span><b>Reimburse</b><span class="sub">Anda membeli tiket sendiri, lalu unggah e-ticket dan bukti transaksi untuk perjalanan pulang dan pergi.</span></span></button></div>';
-    h+='<div class="sec">Alat transportasi</div><div class="g3">'+ALAT.map(function(a){
-      return '<button class="opt'+(f.alat===a[0]?' on':'')+'" data-act="talat" data-v="'+a[0]+'"><span class="ic">'+ic(a[0]==="Pesawat"?"plane":"ticket",18)+'</span><span><b>'+a[0]+'</b><span class="sub">'+a[2]+' · kelas '+a[1]+'</span></span></button>'; }).join("")+'</div>';
+      '<button class="opt'+(f.skema==="kantor"?' on':'')+'" data-act="tskema" data-v="kantor"><span class="ic">'+ic("brief",18)+'</span><span><b>Dipesankan kantor</b></span></button>'+
+      '<button class="opt'+(f.skema==="reimburse"?' on':'')+'" data-act="tskema" data-v="reimburse"><span class="ic">'+ic("ticket",18)+'</span><span><b>Reimburse</b></span></button></div>';
+    h+='<div class="sec">Alat transportasi</div><div class="g2">'+ALAT.map(function(a){
+      return '<button class="opt'+(f.alat===a[0]?' on':'')+'" data-act="talat" data-v="'+a[0]+'"><span class="ic">'+ic(a[0]==="Pesawat"?"plane":"ticket",18)+'</span><span><b>'+a[0]+' · '+a[1]+'</b></span></button>'; }).join("")+'</div>';
     h+='<div class="g2"><div class="stack"><div class="sec">Domisili</div><div class="card stack">'+
       '<label class="f">Domisili / kampung halaman (data HCIS)<input type="text" readonly value="'+esc(HOME.nama)+'"></label>'+
       '<span class="sub small">'+ic("warn",12)+' Tidak bisa diubah. Jika tidak sesuai, hubungi HCS.</span>'+
@@ -1877,7 +1953,7 @@ function vTppForm(){
       '<div class="g2"><label class="f">Jarak tempuh<input type="text" readonly value="'+esc(jarakTxt())+'"></label><label class="f">TW pengajuan<input type="text" readonly value="'+esc(twLabel(c.tw,c.th))+'"></label></div>'+
       '<label class="f">Kelas tiket (otomatis sesuai alat transportasi)<input type="text" readonly value="'+esc(f.alat?kelasOf(f.alat):"Pilih alat transportasi")+'"></label>'+
       (TPP_JARAK?'<span class="src">Sumber jarak: '+esc(TPP_JARAK.sumber)+' · '+esc(tsDate(TPP_JARAK.dicek))+'</span>':'')+
-      routeCard(f)+'</div></div></div>';
+      titikFields(f)+routeCard(f)+'</div></div></div>';
   }
   if(S.tstep===2){
     var kn=f.skema==="kantor";
@@ -1896,7 +1972,7 @@ function vTppForm(){
     h+=tppSysCards();
   }
   if(S.tstep===3){
-    var r=[["Jenis pengajuan",f.skema==="kantor"?"Dipesankan kantor":"Reimburse"],["Alat transportasi",esc(f.alat)+' · kelas '+esc(kelasOf(f.alat))],["Lokasi unit kerja",esc(kantorNama(baseKantor(f)))],["Domisili",esc(HOME.nama)+' <span class="chip ok">Terkonfirmasi</span>'],["Jarak tempuh",esc(jarakTxt())],["TW pengajuan",twLabel(c.tw,c.th)],
+    var r=[["Jenis pengajuan",f.skema==="kantor"?"Dipesankan kantor":"Reimburse"],["Alat transportasi",esc(f.alat)+' · '+esc(kelasOf(f.alat))],["Lokasi unit kerja",esc(kantorNama(baseKantor(f)))],["Domisili",esc(HOME.nama)+' <span class="chip ok">Terkonfirmasi</span>'],["Jarak tempuh",esc(jarakTxt())],["TW pengajuan",twLabel(c.tw,c.th)],
       ["Pulang",esc(routePulang())+'<br><span class="sub small">'+fmtDate(f.pulang)+(f.jamPulang&&f.skema==="kantor"?' · '+esc(f.jamPulang):'')+'</span>'],
       ["Pergi",esc(routePergi())+'<br><span class="sub small">'+fmtDate(f.pergi)+(f.jamPergi&&f.skema==="kantor"?' · '+esc(f.jamPergi):'')+'</span>']];
     h+='<div class="row between"><span class="sec">Ringkasan</span><button class="link" style="padding:0" data-act="tedit" data-s="1">Ubah</button></div><div class="card">'+rows(r)+'</div>';
@@ -1918,8 +1994,8 @@ function vTppForm(){
 function vTppOk(){
   var s=S.tpp.subs.filter(function(x){return x.no===S.tppLast;})[0]; if(!s) return vTppHome();
   var x=tppTw(s);
-  var r=[["Nomor pengajuan",'<span class="mono">'+esc(s.no)+'</span>'],["TW pengajuan",twLabel(x.tw,x.th)],["Jenis",s.skema==="kantor"?"Dipesankan kantor":"Reimburse"],["Alat transportasi",esc(s.alat)+' · kelas '+esc(s.kelas||kelasOf(s.alat))],
-    ["Pulang",esc(routePulang())+'<br><span class="sub small">'+fmtDate(s.pulang)+'</span>'],["Pergi",esc(routePergi())+'<br><span class="sub small">'+fmtDate(s.pergi)+'</span>']];
+  var r=[["Nomor pengajuan",'<span class="mono">'+esc(s.no)+'</span>'],["TW pengajuan",twLabel(x.tw,x.th)],["Jenis",s.skema==="kantor"?"Dipesankan kantor":"Reimburse"],["Alat transportasi",esc(s.alat)+' · '+esc(s.kelas||kelasOf(s.alat))],
+    ["Pulang",esc(routePulang(s))+'<br><span class="sub small">'+fmtDate(s.pulang)+'</span>'],["Pergi",esc(routePergi(s))+'<br><span class="sub small">'+fmtDate(s.pergi)+'</span>']];
   if(s.skema==="reimburse") r.push(["Nominal diajukan",'<b>'+rp(s.total)+'</b>']);
   r.push(["Status",'<span class="chip">'+esc(s.status||"Diajukan")+'</span>']);
   return hdr("Pengajuan Tiket PP","Travel Management / Tiket Pulang Pergi / Terkirim")+'<div class="narrow"><div class="tbar">✓ Pengajuan Tiket PP diterima sistem</div>'+
@@ -1932,7 +2008,13 @@ function vTppValidate(step){
   var f=S.tf, e=[];
   if(step===1){
     if(!f.skema) e.push("Pilih jenis pengajuan: dipesankan kantor atau reimburse.");
-    if(!f.alat) e.push("Pilih alat transportasi: Pesawat, Kereta, atau Bus.");
+    if(!f.alat) e.push("Pilih alat transportasi: Pesawat atau Kereta.");
+    if(f.alat){
+      var ta=titikById(f.tKantor), tb=titikById(f.tDom);
+      if(!ta) e.push((f.alat==="Pesawat"?"Bandara":"Stasiun")+" di kota kantor baru belum tersedia. Hubungi HCS.");
+      if(!tb) e.push((f.alat==="Pesawat"?"Bandara":"Stasiun")+" di domisili belum tersedia. Hubungi HCS.");
+      if(ta && tb && ta.kode===tb.kode) e.push("Rute "+f.alat.toLowerCase()+" tidak tersedia: "+ta.nama+" ("+ta.kode+") adalah titik terdekat untuk kantor baru dan domisili sekaligus. Pilih alat transportasi lain.");
+    }
     if(!S.tpp.confirmed) e.push("Konfirmasi domisili Anda terlebih dahulu.");
   }
   if(step===2){
@@ -1974,7 +2056,7 @@ function tppSubmit(){
   dbQueue.then(sbNextTppNo).then(function(no){
     var reim=f.skema==="reimburse";
     return sb("tiket_pp",{method:"POST", prefer:"return=representation", body:{no_tpp:no, pengajuan_id:sub.id, skema:reim?"reimburse":"dipesankan_kantor",
-      alat_transportasi:f.alat, triwulan:c.tw, tahun:c.th, jarak_km:TPP_JARAK?TPP_JARAK.km:null,
+      alat_transportasi:f.alat, triwulan:c.tw, tahun:c.th, jarak_km:TPP_JARAK?TPP_JARAK.km:null, titik_kantor_id:+f.tKantor, titik_domisili_id:+f.tDom,
       asal:baseKantor(f), tujuan:HOME.nama,
       tgl_pulang:f.pulang, jam_pulang:reim?null:(f.jamPulang||null), tgl_pergi:f.pergi, jam_pergi:reim?null:(f.jamPergi||null),
       nominal_pulang:reim?(+f.nomPulang||0):null, nominal_pergi:reim?(+f.nomPergi||0):null, status:"Diajukan", diajukan_pada:isoToday()}});
@@ -2126,7 +2208,7 @@ function vHcHome(){
   h+='<div class="tblw"><table class="dtable" style="min-width:0"><thead><tr><th>Nomor pelacakan</th><th>Jenis</th><th>Karyawan</th><th>Rute</th><th>Keterangan</th><th>Diajukan</th><th>Tahap HCIS</th><th style="width:96px">Aksi</th></tr></thead><tbody>';
   if(!list.length) h+='<tr><td colspan="8" class="empty">Tidak ada pengajuan di filter ini.</td></tr>';
   list.forEach(function(s){ var e=subEmp(s), st=hcStage(s);
-    var tp=s.kind==="tpp", rute=tp?tppRuteTxt(s.tp,"pulang")+" (PP)":kantorNama(s.form.asal)+" → "+kantorNama(s.form.tujuan), ket=tp?esc(s.tp.alat)+" · kelas "+esc(s.tp.kelas||"")+'<span class="sub small" style="display:block">'+(s.tp.skema==="kantor"?"Dipesankan kantor":"Reimburse")+" · "+twLabel(s.tp.tw,s.tp.th)+'</span>':(s.form.bawa==="ya"?famCount(s)+' orang ikut':'Keluarga tidak dibawa');
+    var tp=s.kind==="tpp", rute=tp?tppRuteTxt(s.tp,"pulang")+" (PP)":kantorNama(s.form.asal)+" → "+kantorNama(s.form.tujuan), ket=tp?esc(s.tp.alat)+" · "+esc(s.tp.kelas||"")+'<span class="sub small" style="display:block">'+(s.tp.skema==="kantor"?"Dipesankan kantor":"Reimburse")+" · "+twLabel(s.tp.tw,s.tp.th)+'</span>':(s.form.bawa==="ya"?famCount(s)+' orang ikut':'Keluarga tidak dibawa');
     h+='<tr><td><b style="font-size:12px">'+esc(s.ticket)+'</b></td><td><span class="chip'+(tp?' warn':'')+'">'+(tp?'Tiket PP':'SPPD Mutasi')+'</span></td><td><b>'+esc(e.nama)+'</b><span class="sub small" style="display:block">NPP '+esc(e.npp)+' · Level '+esc(e.level)+'</span></td><td>'+esc(rute)+'</td><td>'+ket+'</td><td>'+esc(s.created)+'</td><td>'+hcChip(st)+'</td><td><button class="btn sm'+(st<8?' pri':'')+'" data-act="hcopen" data-t="'+esc(s.ticket)+'">'+(st===0?'Proses':(st<8?'Lanjutkan':'Lihat'))+'</button></td></tr>'; });
   return h+'</tbody></table></div></div>';
 }
@@ -2415,14 +2497,14 @@ function side(){
     b(null,"list","JMPD")+b(null,"clock","Cuti")+b(null,"presensi","Presensi")+b(null,"chat","Feedback")+b(null,"user","Profile")+'</nav>';
 }
 function tmGroup(sc,inS,b){
-  var inTM=inS||["travel","tpp","tppform","tppok","benefit","panduan","referensi"].indexOf(sc)>=0;
+  var inTM=inS||["travel","tpp","tppform","tppok","tppdetail","benefit","panduan","referensi"].indexOf(sc)>=0;
   var open=S.tmOpen===undefined?inTM:S.tmOpen, need=!submittedForSK()&&!S.redirected;
   var h='<div class="grp'+(sc==="travel"?' on':'')+'"><button data-act="travel" class="'+(sc==="travel"?'on':'')+'">'+ic("plane",18)+'Travel Management'+(!open&&need?'<span class="nd"></span>':'')+'</button>'+
     '<button class="chev'+(open?' open':'')+'" data-act="tmtoggle" aria-expanded="'+open+'" aria-label="'+(open?'Sembunyikan':'Tampilkan')+' menu Travel Management">'+ic("chev",16,2.4)+'</button></div>';
   if(!open) return h;
   return h+'<div class="sub-menu">'+
     b("sppd","brief","SPPD Mutasi",inS,need?'<span class="nd"></span>':'',"child")+
-    b("tpp","ticket","Tiket Pulang Pergi",["tpp","tppform","tppok"].indexOf(sc)>=0,'',"child")+
+    b("tpp","ticket","Tiket Pulang Pergi",["tpp","tppform","tppok","tppdetail"].indexOf(sc)>=0,'',"child")+
     b("benefit","gift","Benefit",sc==="benefit",'',"child")+
     b("panduan","guide","Panduan Pengajuan",sc==="panduan",'',"child")+
     b("referensi","scale","Referensi Mutasi",sc==="referensi",'',"child")+
@@ -2457,7 +2539,7 @@ function render(){
     document.getElementById("app").innerHTML=hcTopbar()+'<div class="body">'+hcSide()+'<div class="scr"><div class="content wide">'+hmap[S.screen]()+'</div></div></div>';
     renderModal(); persist(); return;
   }
-  var map={home:vHome,notif:vNotif,sk:vSK,travel:vTravel,benefit:vBenefit,panduan:vPanduan,referensi:vReferensi,sppd:vSppd,form:vForm,review:vReview,success:vSuccess,detail:vDetail,tpp:vTppHome,tppform:vTppForm,tppok:vTppOk};
+  var map={home:vHome,notif:vNotif,sk:vSK,travel:vTravel,benefit:vBenefit,panduan:vPanduan,referensi:vReferensi,sppd:vSppd,form:vForm,review:vReview,success:vSuccess,detail:vDetail,tpp:vTppHome,tppform:vTppForm,tppok:vTppOk,tppdetail:vTppDetail};
   var cur=story(); S.visited[cur]=true;
   document.getElementById("app").innerHTML = S.screen==="login" ? vLogin() : topbar()+'<div class="body">'+side()+'<div class="scr"><div class="content'+(S.screen==="sppd"?' wide':'')+'">'+map[S.screen]()+'</div></div></div>';
   renderModal(); persist();
@@ -2504,7 +2586,7 @@ function doLogin(){
     if(!emp) return fail("NPP "+v+" tidak terdaftar di data karyawan.");
     if(role==="hcis"){
       HC_USER={nama:emp.nama, npp:emp.npp, jabatan:emp.jabatan};
-      return Promise.all([sbLoadSubs(null), sbLoadTarif(), sbLoadApprovers()]).then(function(){
+      return Promise.all([sbLoadSubs(null), sbLoadTarif(), sbLoadApprovers(), sbLoadTitik()]).then(function(){
         S.busy=false; S.loginErr=""; S.hist=[]; S.role="hcis";
         log("Autentikasi HCIS berhasil untuk NPP "+v+".","ok"); go("hchome",null,true);
       });
@@ -2520,7 +2602,7 @@ function doLogin(){
         S.tpp={confirmed:false, subs:[], notifiedFor:null, seq:20}; S.flt={q:"",status:"",year:""}; S.files={};
       }
       if(S.skTujuan) SK.tujuan=S.skTujuan;
-      return dbQueue.then(function(){ return Promise.all([sbLoadSubs(v), sbLoadKeluarga(v), sbLoadNotifs(v), sbLoadJarakDom()]); }).then(function(){
+      return dbQueue.then(function(){ return Promise.all([sbLoadSubs(v), sbLoadKeluarga(v), sbLoadNotifs(v), sbLoadJarakDom(), sbLoadTitik()]); }).then(function(){
         S.busy=false; S.loginErr=""; S.hist=[]; S.role="karyawan";
         log("Autentikasi berhasil untuk NPP "+v+".","ok"); checkTppNotif(); go("home",null,true);
       });
@@ -2551,13 +2633,16 @@ document.addEventListener("click",function(e){
     case "ptab": S.panduanTab=t.getAttribute("data-v"); render(); break;
     case "refview": openRef(t.getAttribute("data-r")); break;
     case "tppstart": tppStart(); break;
-    case "tskema": S.tf.skema=t.getAttribute("data-v"); S.terrors=[]; render(); break;
+    case "tskema": S.tf.skema=t.getAttribute("data-v"); tppSyncTitik(S.tf); S.terrors=[]; render(); break;
     case "tnext": tppNext(); break;
     case "tok": S.treviewOk=true; render(); break;
     case "tedit": S.tstep=+t.getAttribute("data-s"); S.treviewOk=false; S.terrors=[]; render(); toTop(); break;
     case "tsubmit": tppSubmit(); break;
     case "tppdl": tppDownload(t.getAttribute("data-no"), t.getAttribute("data-leg")); break;
-    case "talat": S.tf.alat=t.getAttribute("data-v"); S.terrors=[]; render(); break;
+    case "talat": S.tf.alat=t.getAttribute("data-v"); tppSyncTitik(S.tf); S.terrors=[]; render(); break;
+    case "tppview": S.tppDetail=t.getAttribute("data-no"); go("tppdetail"); break;
+    case "tppetk": var so=S.tpp.subs.filter(function(x){ return x.no===t.getAttribute("data-no"); })[0]; if(so) etkPreview(so, EMP.nama, EMP.npp); break;
+    case "hcetk": var hs=subBy(t.getAttribute("data-t")); if(hs) etkPreview(tppObjHc(hs), hs.emp.nama, hs.emp.npp); break;
     case "lrole": S.loginRole=t.getAttribute("data-v"); S.loginErr=""; render(); break;
     case "logout": authLogout(); S.screen="login"; S.hist=[]; S.preview=null; S.hcDoc=null; S.loginErr=""; S.loginRole=S.role||"karyawan"; render(); toTop(); break;
     case "hchome": go("hchome"); refreshSubs(); break;
@@ -2624,7 +2709,8 @@ document.addEventListener("change",function(e){
   }
   if(el.id==="hcflt"){ S.hcFlt=el.value; render(); return; }
   if(el.id==="tconf"){ S.tpp.confirmed=el.checked; if(el.checked) log("Karyawan mengonfirmasi kampung halaman: "+HOME.nama+".","ok"); S.terrors=[]; render(); return; }
-  var tk2=el.getAttribute("data-t"); if(tk2 && tk2.indexOf("nom")!==0){ S.tf[tk2]=el.value; return; }
+  var tk2=el.getAttribute("data-t"); if(tk2==="tKantor"||tk2==="tDom"){ S.tf[tk2]=el.value; S.terrors=[]; render(); return; }
+  if(tk2 && tk2.indexOf("nom")!==0){ S.tf[tk2]=el.value; return; }
   if(el.id==="bjab"){ S.benefitLv=el.value.replace(" (jabatan Anda)",""); render(); return; }
   if(el.getAttribute("data-f")){ var k=el.getAttribute("data-f"); S.form[k]=el.type==="checkbox"?el.checked:el.value; render(); return; }
   var hdk=el.getAttribute("data-hcdoc");

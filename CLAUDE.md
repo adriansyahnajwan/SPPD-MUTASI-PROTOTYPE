@@ -26,11 +26,13 @@ Beranda → sidebar "Travel Management" (bisa dilipat) → SPPD Mutasi, Tiket PP
 - Hanya untuk SPPD yang sudah diajukan dan TIDAK membawa keluarga. Tidak ada approval GM/atasan unit kerja: langsung masuk antrean HCIS.
 - Istilah (dokumen resmi): **Pulang** = kantor baru → domisili (berangkat ke keluarga); **Pergi** = domisili → kantor baru (kembali bertugas). Urutan di form/review/detail selalu Pulang lalu Pergi; tgl_pergi ≥ tgl_pulang.
 - Kuota 1x per triwulan (TW I–IV tahun berjalan), dijaga juga di database (unique index per SPPD + tahun + triwulan, kecuali Ditolak). TPP pertama maks. 7 hari setelah SPPD diajukan (pengingat H-2); lewat batas = hak TW itu hangus, TW berikutnya boleh mengajukan. Notifikasi saat TW baru dimulai.
-- Form: jenis (dipesankan kantor / reimburse), alat transportasi (Pesawat / Kereta / Bus; Kapal belum diatur), kelas otomatis (Pesawat = Ekonomi, Kereta/Bus = Eksekutif; tidak bisa diubah), lokasi unit kerja (kantor baru), domisili (kampung halaman, dikonfirmasi), jarak tempuh (tabel jarak_domisili), TW pengajuan (otomatis), tanggal pulang & pergi.
+- Form: jenis (dipesankan kantor / reimburse; judul saja, tanpa teks keterangan), alat transportasi hanya 2: "Pesawat · Ekonomi" dan "Kereta · Eksekutif" (Bus & Kapal tidak dipakai; kelas otomatis, tidak bisa diubah), lokasi unit kerja (kantor baru), domisili (kampung halaman, dikonfirmasi), jarak tempuh (tabel jarak_domisili), TW pengajuan (otomatis), tanggal pulang & pergi.
+- Rute memakai titik keberangkatan/kedatangan dari tabel master `titik_transportasi` (kota, jenis, nama, label, kode, urutan), tampil "label (kode)", mis. Semarang (SRG) → Solo (SOC). Kota kantor = kantor.kota, kota domisili = kampung_halaman. Kalau kota punya >1 titik (CGK/HLP, Gambir/Pasar Senen, Gubeng/Pasar Turi): reimburse boleh memilih, dipesankan kantor memakai urutan 1. Rute ditolak kalau titik kantor & domisili sama kodenya (mis. Surabaya–Gresik naik pesawat = Juanda keduanya).
 - Dipesankan kantor: + jam keberangkatan pulang & pergi; tidak upload apa pun. Reimburse: nominal + e-ticket + bukti transaksi untuk pulang dan pergi (4 file).
 - SK, KK, dan rekening payroll (dari pengajuan SPPD) terlampir otomatis sebagai kartu "Dari sistem".
 - Status karyawan TPP: Diajukan / Diproses / Selesai / Ditolak (Diproses sejak HCIS mulai cek; Selesai/Ditolak menunggu halaman ATA). Nomor TPP-YYYY-NNNNN.
-- Dipesankan kantor: setelah HCIS menerbitkan e-ticket, karyawan dapat notifikasi "E-ticket sudah terbit" dan bisa mengunduh e-ticket pulang/pergi (PDF contoh) di riwayat Tiket PP.
+- Riwayat Tiket PP ringkas: No. TPP, Periode (TW), Pulang – pergi, Jenis, Status, Aksi ("Lihat detail", "Lihat e-ticket"). Detail lengkap di layar Detail Tiket PP.
+- Tombol "Lihat e-ticket" (pratinjau pulang & pergi) muncul setelah e-ticket terbit (dipesankan kantor; + notifikasi "E-ticket sudah terbit" dan unduh PDF contoh) atau setelah diunggah (reimburse). Juga ada di detail TPP halaman HCIS.
 
 ## Halaman HCIS (9 tahap)
 Diterima → Cek kelengkapan → Susun RAB → Approval Dept Head HCIS → Buat PR → Approval OAD & Group Head → Buat PO & GR → Serahkan ke ATA → Diserahkan ke ATA.
@@ -53,8 +55,8 @@ Diterima → Cek kelengkapan → Susun RAB → Approval Dept Head HCIS → Buat 
 - Dokumen sekolah wajib jika mengajukan bantuan sekolah.
 
 ## Database (rencana, Supabase)
-- Rancangan lengkap: `Rancangan_Database_SPPD_Mutasi_fix.xlsx` (22 tabel termasuk jarak_domisili & rab_tpp; sheet Ringkasan & Relasi).
-- SQL: `supabase-tahap1.sql` → `tahap2` → `tahap3` → `tahap4` → `supabase-file-kk.sql` → `supabase-tpp1-karyawan.sql` → `supabase-tpp2-hcis.sql`, lalu `supabase-reset-demo.sql`. Database yang sudah berjalan sebelum kolom `karyawan.file_kk` ada: jalankan `supabase-file-kk.sql` (sekali, aman diulang) (dijalankan manual di SQL Editor). Setiap ada file tahap baru, jalankan ulang `supabase-reset-demo.sql`. SQL Editor membatalkan semua isi file kalau ada satu error; cek hasilnya lewat API setelah dijalankan.
+- Rancangan lengkap: `Rancangan_Database_SPPD_Mutasi_fix.xlsx` (23 tabel termasuk jarak_domisili, rab_tpp & titik_transportasi; sheet Ringkasan & Relasi).
+- SQL: `supabase-tahap1.sql` → `tahap2` → `tahap3` → `tahap4` → `supabase-file-kk.sql` → `supabase-tpp1-karyawan.sql` → `supabase-tpp2-hcis.sql` → `supabase-tpp3-titik.sql`, lalu `supabase-reset-demo.sql`. Database yang sudah berjalan sebelum kolom `karyawan.file_kk` ada: jalankan `supabase-file-kk.sql` (sekali, aman diulang) (dijalankan manual di SQL Editor). Setiap ada file tahap baru, jalankan ulang `supabase-reset-demo.sql`. SQL Editor membatalkan semua isi file kalau ada satu error; cek hasilnya lewat API setelah dijalankan.
 - Bertahap:
   - Tahap 1 (SUDAH): kantor, karyawan, sk_mutasi, pengajuan_sppd, dokumen (form karyawan muncul di antrean HCIS lintas laptop)
   - Tahap 2 (SUDAH): jarak_kantor, keluarga, pengajuan_keluarga, notifikasi, riwayat_status
