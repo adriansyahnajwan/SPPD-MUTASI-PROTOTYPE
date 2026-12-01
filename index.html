@@ -392,7 +392,7 @@ var KEY = "sppd-mutasi-proto-v6";
    Hanya publishable key. JANGAN taruh secret/service_role key di sini. */
 var SB_URL = "https://xlgeqdierinojdsfrekf.supabase.co";
 var SB_KEY = "sb_publishable_kWCOhOXOtsxb62g1-vtBUg_zxYuJDzm";
-var SUB_SELECT = "*,dokumen(jenis,nama_file),karyawan(nama,unit,level,grade,file_kk),sk_mutasi(no_sk,kantor_asal,kantor_tujuan,jabatan_baru,file_sk)"+
+var SUB_SELECT = "*,dokumen(jenis,nama_file),karyawan(nama,unit,level,grade,file_kk,kampung_halaman,keluarga(id,nik,nama,hubungan,tanggal_lahir)),sk_mutasi(no_sk,tanggal_sk,tanggal_efektif,kantor_asal,kantor_tujuan,jabatan_lama,jabatan_baru,file_sk)"+
   ",pengajuan_keluarga(usia_saat_pengajuan,status,alasan_tolak,keluarga(id,nama,hubungan,tanggal_lahir,nik))"+
   ",rab(*,dokumen_pengadaan(*)),checklist_kelengkapan(item,hasil,catatan),tiket_pp(*,dokumen(jenis,nama_file))";
 var DOC_DB = {sk:"sk", kk:"kk", rek:"rekening", skolAsal:"sekolah_asal", skolBaru:"sekolah_baru"};
@@ -471,7 +471,7 @@ function docRows(id, ticket, form){
 function sbLoadEmp(npp){ return sb("karyawan?select=*&npp=eq."+q(npp)).then(function(r){ return r&&r[0]||null; }); }
 function sbLoadSks(npp){
   return sb("sk_mutasi?select=*&npp=eq."+q(npp)+"&order=tanggal_efektif.desc").then(function(r){
-    return (r||[]).map(function(x,i){ return {no:x.no_sk, fileSk:x.file_sk, tanggal:fmtDate(x.tanggal_sk), efektif:x.tanggal_efektif, jabSeb:x.jabatan_lama, asal:x.kantor_asal, jabSet:x.jabatan_baru, tujuan:x.kantor_tujuan, asliTujuan:x.kantor_tujuan, current:i===0}; });
+    return (r||[]).map(function(x,i){ return {no:x.no_sk, fileSk:x.file_sk, tanggal:fmtDate(x.tanggal_sk), tglIso:x.tanggal_sk, efektif:x.tanggal_efektif, jabSeb:x.jabatan_lama, asal:x.kantor_asal, jabSet:x.jabatan_baru, tujuan:x.kantor_tujuan, asliTujuan:x.kantor_tujuan, current:i===0}; });
   });
 }
 /* Baca pengajuan dari Supabase → bentuk S.subs yang dipakai tampilan */
@@ -499,6 +499,8 @@ function sbLoadSubs(npp){
       if(c.stage!==s.tahap){ c.stage=s.tahap; hcFill(s,c); } else hcFromDb(s,c); });
   }
 }
+function skInfoOf(sk){ return {no:sk.no_sk, tgl:sk.tanggal_sk, efektif:sk.tanggal_efektif, jabLama:sk.jabatan_lama, jabBaru:sk.jabatan_baru, asal:sk.kantor_asal, tujuan:sk.kantor_tujuan}; }
+function kkOf(k){ return (k.keluarga||[]).slice().sort(function(a,b){ return a.id-b.id; }).map(function(x){ return {kid:x.id, hub:x.hubungan, nama:x.nama, tgl:x.tanggal_lahir, nik:x.nik}; }); }
 function subFromRow(r, loc, dbHist){
   var sk=r.sk_mutasi||{}, k=r.karyawan||{}, docs={}, si=STATUS_FLOW.indexOf(r.status), same=loc&&loc.id===r.id;
   (r.dokumen||[]).forEach(function(d){ var a=DOC_APP[d.jenis]; if(a) docs[a]=d.nama_file; });
@@ -512,7 +514,7 @@ function subFromRow(r, loc, dbHist){
   if(!hist[0]) hist[0]=shortDate(r.diajukan_pada);
   var rabRow=Array.isArray(r.rab)?(r.rab[0]||null):(r.rab||null);
   return {id:r.id, ticket:r.no_pengajuan, npp:r.npp, created:(same&&loc.created)||shortDate(r.diajukan_pada), diajukanISO:r.diajukan_pada,
-    rabDb:rabRow, pengDb:(rabRow&&rabRow.dokumen_pengadaan)||[], ckDb:r.checklist_kelengkapan||[], tpp:r.tiket_pp||[],
+    rabDb:rabRow, pengDb:(rabRow&&rabRow.dokumen_pengadaan)||[], ckDb:r.checklist_kelengkapan||[], tpp:r.tiket_pp||[], skInfo:skInfoOf(sk), kkAll:kkOf(k), kampung:k.kampung_halaman,
     statusIdx:si<0?0:si, tahap:Math.max(0,HC_STAGES.indexOf(r.tahap_hcis)), sk:r.no_sk, history:hist,
     emp:{nama:k.nama, npp:r.npp, unit:k.unit, jabatan:sk.jabatan_baru, level:k.level, grade:k.grade},
     form:{asal:sk.kantor_asal, tujuan:sk.kantor_tujuan, bawa:bawa, anggota:anggota, bantuanSekolah:!!r.bantuan_sekolah, docs:docs}};
@@ -774,7 +776,7 @@ var CK_TPP = [
   {k:"tagihan_travel", label:"Tagihan travel agent", docs:["tagihan_travel"], kantorOnly:true}
 ];
 var TPP_HC_SELECT = "*,dokumen(jenis,nama_file),rab_tpp(*,dokumen_pengadaan(*)),checklist_kelengkapan(item,hasil,catatan)"+
-  ",pengajuan_sppd(id,no_pengajuan,npp,bawa_keluarga,karyawan(nama,unit,level,grade,file_kk),sk_mutasi(no_sk,kantor_asal,kantor_tujuan,jabatan_baru,file_sk),dokumen(jenis,nama_file))";
+  ",pengajuan_sppd(id,no_pengajuan,npp,bawa_keluarga,karyawan(nama,unit,level,grade,file_kk,kampung_halaman,keluarga(id,nik,nama,hubungan,tanggal_lahir)),sk_mutasi(no_sk,tanggal_sk,tanggal_efektif,kantor_asal,kantor_tujuan,jabatan_lama,jabatan_baru,file_sk),dokumen(jenis,nama_file))";
 function one(x){ return Array.isArray(x)?(x[0]||null):(x||null); }
 function hhmm(t){ return t?String(t).slice(0,5):""; }
 function kotaOf(kode){ var k=kantor(kode); return k?k.q:kantorNama(kode); }
@@ -803,7 +805,7 @@ function tppSubFromRow(r, loc){
       kantor:r.asal, domisili:r.tujuan, pulang:r.tgl_pulang, jamPulang:hhmm(r.jam_pulang), pergi:r.tgl_pergi, jamPergi:hhmm(r.jam_pergi),
       nomPulang:+r.nominal_pulang||0, nomPergi:+r.nominal_pergi||0, opPulang:r.operator_pulang, rutePulang:r.rute_pulang, biayaPulang:r.biaya_pulang,
       opPergi:r.operator_pergi, rutePergi:r.rute_pergi, biayaPergi:r.biaya_pergi, eticketAt:r.eticket_terbit_pada, status:r.status},
-    rabDb:rabRow, pengDb:(rabRow&&rabRow.dokumen_pengadaan)||[], ckDb:r.checklist_kelengkapan||[]};
+    rabDb:rabRow, pengDb:(rabRow&&rabRow.dokumen_pengadaan)||[], ckDb:r.checklist_kelengkapan||[], skInfo:skInfoOf(sk), kkAll:kkOf(k), kampung:k.kampung_halaman};
 }
 /* Simpan tahap HCIS ke tiket_pp. Status karyawan TPP: Diajukan → Diproses (Selesai/Ditolak oleh ATA nanti). */
 function tppSetStage(sub, c, si0){
@@ -905,7 +907,7 @@ function tixCard(sub,c){
   }
   function leg(nm, sfx){
     var o='<div class="card stack" style="box-shadow:none"><b style="color:var(--primary)">'+nm+' · '+esc(t.alat)+' kelas '+esc(t.kelas||kelasOf(t.alat))+'</b>';
-    [["op","Maskapai / operator","text","Contoh: KAI / Argo"],["rute","Rute","text",""],["tgl","Tanggal","date",""],["jam","Jam keberangkatan","time",""],["biaya","Biaya tiket (Rp)","text","0"]].forEach(function(f){
+    [["op","Maskapai / operator","text","Contoh: Angkasa Demo Air"],["rute","Rute","text",""],["tgl","Tanggal","date",""],["jam","Jam keberangkatan","time",""],["biaya","Biaya tiket (Rp)","text","0"]].forEach(function(f){
       var id=f[0]+sfx, v=tixVal(c,sub,id); if(f[0]==="biaya" && v) v=Number(v).toLocaleString("id-ID");
       o+='<label class="f" for="tx_'+id+'">'+f[1]+'<input id="tx_'+id+'" data-hc="'+tk+'" type="'+f[2]+'"'+(f[0]==="biaya"?' inputmode="numeric"':'')+' value="'+esc(v||"")+'" placeholder="'+f[3]+'"></label>'; });
     return o+'</div>';
@@ -1057,11 +1059,12 @@ function pdfTextFile(lines){
   return out;
 }
 function tppEticketLines(s, leg){
-  var pul=leg==="pulang";
-  return ["E-TICKET (CONTOH DUMMY - BUKAN TIKET ASLI)","","Nomor Tiket PP : "+s.no+" ("+twLabel(tppTw(s).tw,tppTw(s).th)+")","Penumpang      : "+EMP.nama+" / NPP "+EMP.npp,
-    "Perjalanan     : "+(pul?"Pulang (kantor baru -> domisili)":"Pergi (domisili -> kantor baru)"),"Operator       : "+((pul?s.opPulang:s.opPergi)||"-"),
-    "Rute           : "+((pul?s.rutePulang:s.rutePergi)||ruteTitik(s.tKantor,s.tDom,leg)||"-"),"Keberangkatan  : "+fmtDate(pul?s.pulang:s.pergi)+" "+hhmm(pul?s.jamPulang:s.jamPergi),
-    "Transportasi   : "+s.alat+" kelas "+(s.kelas||kelasOf(s.alat)),"","Dipesankan oleh HCIS PT Jasa Marga (Persero) Tbk - prototipe JM-Click."];
+  var pul=leg==="pulang", g=legInfo(s,leg);
+  return ["E-TICKET - SPESIMEN - DATA DUMMY (BUKAN TIKET ASLI)","",g.br.nama+" (operator fiktif)","Kode booking   : "+g.kode,
+    "Nomor Tiket PP : "+s.no+" ("+twLabel(tppTw(s).tw,tppTw(s).th)+")","Penumpang      : "+EMP.nama+" / NPP "+EMP.npp,
+    "Perjalanan     : "+(pul?"Pulang (kantor baru -> domisili)":"Pergi (domisili -> kantor baru)"),"Operator       : "+g.op,
+    "Rute           : "+((pul?s.rutePulang:s.rutePergi)||ruteTitik(s.tKantor,s.tDom,leg)||"-"),"Keberangkatan  : "+fmtDate(g.tgl)+" "+g.jam.replace(":","."),
+    "Transportasi   : "+s.alat+" kelas "+(s.kelas||kelasOf(s.alat))+" - "+(g.plane?"kursi ":"")+g.kursi,"","Dipesankan oleh HCIS melalui "+FIKTIF.agen+" (agen fiktif) - prototipe JM-Click."];
 }
 function tppDownload(no, leg){
   var s=S.tpp.subs.filter(function(x){ return x.no===no; })[0]; if(!s) return;
@@ -1236,9 +1239,248 @@ function makeDummy(label,name,page,total){
     return c.toDataURL("image/png");
   }catch(e){ return null; }
 }
-function dummyFile(k,name,total){
-  var imgs=[]; for(var i=1;i<=total;i++) imgs.push(makeDummy(docLabel(k),name,i,total));
-  return {name:name, type:"dummy", thumb:imgs[0], pages:total, imgs:imgs};
+/* ================= Dokumen contoh (spesimen) =================
+   Pratinjau SK Mutasi, Kartu Keluarga, buku rekening payroll, e-ticket, bukti transaksi, dan tagihan travel agent
+   digambar di canvas dari data dummy di database (nama, NPP, NIK, rute, tanggal, nominal).
+   Semua diberi watermark "SPESIMEN – DATA DUMMY". Tanpa lambang/logo; maskapai, operator kereta, bank,
+   dan agen perjalanan memakai nama fiktif. */
+var FIKTIF = {bank:"BANK DEMO SEJAHTERA", agen:"Travel Demo Wisata", pesawat:{nama:"ANGKASA DEMO AIR", kode:"AD"}, kereta:{nama:"KERETA DEMO EKSPRES", kode:"KD"}};
+function hnum(s){ var h=7; String(s).split("").forEach(function(ch){ h=(h*31+ch.charCodeAt(0))>>>0; }); return h; }
+function cvNew(W,H,bg){ var c=document.createElement("canvas"); c.width=W; c.height=H; var x=c.getContext("2d"); x.fillStyle=bg||"#fff"; x.fillRect(0,0,W,H); return {c:c, x:x, W:W, H:H}; }
+function cvFont(o){ return (o.i?"italic ":"")+(o.b?"bold ":"")+(o.size||13)+"px "+(o.serif?'"Times New Roman",Times,serif':(o.mono?'"Courier New",Courier,monospace':'Inter,Arial,sans-serif')); }
+function cvT(x,s,px,py,o){ o=o||{}; x.font=cvFont(o); x.fillStyle=o.color||"#111"; x.textAlign=o.align||"left"; x.fillText(String(s==null?"":s),px,py); x.textAlign="left"; }
+function cvSplit(x,s,w,o){ x.font=cvFont(o||{}); var out=[], line=""; String(s==null?"":s).split(" ").forEach(function(wd){ var t=line?line+" "+wd:wd; if(x.measureText(t).width>w && line){ out.push(line); line=wd; } else line=t; }); if(line) out.push(line); return out.length?out:[""]; }
+function cvWrap(x,s,px,py,w,lh,o){ var ls=cvSplit(x,s,w,o); ls.forEach(function(l,i){ cvT(x,l,px,py+i*lh,o); }); return py+ls.length*lh; }
+function cvLine(x,x1,y1,x2,y2,w,col){ x.strokeStyle=col||"#111"; x.lineWidth=w||1; x.beginPath(); x.moveTo(x1,y1); x.lineTo(x2,y2); x.stroke(); }
+function cvBox(x,px,py,w,h,fill,stroke,r){ x.beginPath(); if(r&&x.roundRect) x.roundRect(px,py,w,h,r); else x.rect(px,py,w,h); if(fill){ x.fillStyle=fill; x.fill(); } if(stroke){ x.strokeStyle=stroke; x.lineWidth=1; x.stroke(); } }
+/* Tabel sederhana dengan teks terbungkus. cols: [[judul, lebar, "c"|"r"]], rows: array of array. Mengembalikan y bawah tabel. */
+function cvTable(x,px,py,cols,rows,o){
+  o=o||{}; var fs=o.size||11.5, lh=fs+4, pad=6, f={size:fs, serif:o.serif}, fh={size:fs, b:true, serif:o.serif};
+  function rowH(cells,font){ var m=1; cells.forEach(function(c,i){ m=Math.max(m, cvSplit(x,c,cols[i][1]-pad*2,font).length); }); return m*lh+pad*2-4; }
+  function draw(cells,y,font,bg){
+    var h=rowH(cells,font), cx=px;
+    cells.forEach(function(c,i){ var w=cols[i][1], al=cols[i][2]; if(bg) cvBox(x,cx,y,w,h,bg,null); cvBox(x,cx,y,w,h,null,"#555");
+      cvSplit(x,c,w-pad*2,font).forEach(function(l,j){ cvT(x,l,al==="r"?cx+w-pad:(al==="c"?cx+w/2:cx+pad),y+pad+fs-1+j*lh,Object.assign({align:al==="r"?"right":(al==="c"?"center":"left")},font)); });
+      cx+=w; });
+    return y+h;
+  }
+  var y=draw(cols.map(function(c){ return c[0]; }),py,fh,o.head||"#eef2f6");
+  rows.forEach(function(r){ y=draw(r,y,f,null); });
+  return y;
+}
+function cvMark(d){
+  var x=d.x; x.save(); x.translate(d.W/2,d.H/2); x.rotate(-Math.atan2(d.H,d.W)*0.85);
+  x.font='bold '+Math.round(Math.min(d.W,d.H)/11)+'px Inter,Arial,sans-serif'; x.fillStyle="rgba(196,30,45,0.14)"; x.textAlign="center";
+  [-1,0,1].forEach(function(k){ x.fillText("SPESIMEN – DATA DUMMY",0,k*Math.min(d.W,d.H)/3); }); x.restore();
+  cvBox(x,0,d.H-30,d.W,30,"rgba(196,30,45,0.92)",null);
+  cvT(x,"SPESIMEN – DATA DUMMY · Contoh untuk prototipe JM-Click, bukan dokumen resmi",d.W/2,d.H-11,{size:12,b:true,color:"#fff",align:"center"});
+}
+function cvDone(d){ cvMark(d); return d.c.toDataURL("image/png"); }
+function tglPanjang(iso){ return iso?fmtDate(iso):"-"; }
+function jamPlus(j, menit){ var p=String(j||"07:00").slice(0,5).split(":"), t=(+p[0])*60+(+p[1]||0)+menit; t=((t%1440)+1440)%1440; return pad(Math.floor(t/60))+":"+pad(t%60); }
+/* Kota & provinsi dari teks seperti "Kab. Klaten, Jawa Tengah" atau "Jakarta Timur" */
+function kotaProv(s){ s=String(s||"-"); var p=s.split(","); var kota=p[0].trim(), prov=(p[1]||"").trim();
+  if(!prov) prov=/jakarta/i.test(kota)?"DKI Jakarta":(/bandung|bogor|cikampek|karawang/i.test(kota)?"Jawa Barat":(/semarang/i.test(kota)?"Jawa Tengah":(/surabaya/i.test(kota)?"Jawa Timur":"-")));
+  return {kota:kota, prov:prov}; }
+
+/* ---------- Konteks data dokumen: karyawan yang login atau pengajuan di halaman staf ---------- */
+function docCtxEmp(){
+  var sk=SK||{};
+  return {nama:EMP.nama, npp:EMP.npp, grade:EMP.grade, level:EMP.level, unit:EMP.unit, kampung:HOME&&HOME.nama, kk:kkFor(EMP.npp),
+    sk:{no:sk.no, tgl:sk.tglIso, efektif:sk.efektif, jabLama:sk.jabSeb, jabBaru:sk.jabSet, asal:sk.asal, tujuan:sk.asliTujuan||sk.tujuan}, tp:null};
+}
+function docCtxSub(sub){
+  var e=subEmp(sub), si=sub.skInfo||{};
+  return {nama:e.nama, npp:e.npp, grade:e.grade, level:e.level, unit:e.unit, kampung:sub.kampung, kk:sub.kkAll||[],
+    sk:{no:si.no||sub.sk, tgl:si.tgl, efektif:si.efektif, jabLama:si.jabLama, jabBaru:si.jabBaru||e.jabatan, asal:si.asal||sub.form.asal, tujuan:si.tujuan||sub.form.tujuan},
+    tp:sub.kind==="tpp"?(function(){ var o=tppObjHc(sub); o.diajukan=sub.diajukanISO; return o; })():null};
+}
+/* Anggota KK: karyawan + keluarga di tabel keluarga. Jenis kelamin dari NIK (tanggal lahir perempuan +40). */
+function nikJk(nik){ return +String(nik||"").slice(6,8)>40?"Perempuan":"Laki-laki"; }
+function empLahir(ctx){ var n=hnum(ctx.npp); return (1979+n%12)+"-"+pad(1+n%12)+"-"+pad(1+n%27); }
+function empNik(ctx, female){ var b=empLahir(ctx), dd=+b.slice(8,10)+(female?40:0); return "3175"+"04"+pad(dd)+b.slice(5,7)+b.slice(2,4)+String(1000+hnum(ctx.npp)%9000).slice(-4); }
+function kkRows(ctx){
+  var fam=(ctx.kk||[]).slice(), su=fam.filter(function(m){ return m.hub==="Suami"; })[0];
+  var me={nama:ctx.nama, nik:empNik(ctx,!!su), tgl:empLahir(ctx), hub:su?"Istri":"Kepala Keluarga"};
+  var list=su?[{nama:su.nama, nik:su.nik, tgl:su.tgl, hub:"Kepala Keluarga"}, me]:[me];
+  fam.forEach(function(m){ if(m!==su) list.push({nama:m.nama, nik:m.nik, tgl:m.tgl, hub:m.hub}); });
+  return list;
+}
+
+/* ---------- SK Mutasi: format Keputusan Direksi (2 halaman: keputusan + lampiran) ---------- */
+function docSK(ctx, page){
+  var d=cvNew(794,1123), x=d.x, s=ctx.sk, L=70, R=724, serif={serif:true, size:13.5}, lh=19;
+  cvT(x,"PT JASA MARGA (PERSERO) Tbk",d.W/2,62,{serif:true,b:true,size:20,align:"center"});
+  cvT(x,"Plaza Tol Taman Mini Indonesia Indah, Jakarta 13550",d.W/2,82,{serif:true,size:12,align:"center",color:"#333"});
+  cvLine(x,L,94,R,94,2.2); cvLine(x,L,98,R,98,0.8);
+  function sign(y){
+    cvT(x,"Ditetapkan di",470,y,serif); cvT(x,": Jakarta",580,y,serif);
+    cvT(x,"Pada tanggal",470,y+lh,serif); cvT(x,": "+tglPanjang(s.tgl),580,y+lh,serif);
+    cvLine(x,470,y+lh+8,R,y+lh+8,0.8,"#555");
+    cvT(x,"DIREKSI PT JASA MARGA (PERSERO) Tbk",597,y+lh*2+12,{serif:true,b:true,size:12.5,align:"center"});
+    cvT(x,"Direktur yang membidangi SDM,",597,y+lh*3+12,Object.assign({align:"center"},serif));
+    cvBox(x,520,y+lh*3+26,154,54,null,"#c9c9c9"); cvT(x,"(tanda tangan)",597,y+lh*3+58,{serif:true,i:true,size:11,color:"#999",align:"center"});
+    cvT(x,"(nama pejabat)",597,y+lh*3+104,{serif:true,b:true,size:13.5,align:"center"});
+    return y+lh*3+110;
+  }
+  if(page===1){
+    var y=140;
+    ["KEPUTUSAN DIREKSI","PT JASA MARGA (PERSERO) Tbk"].forEach(function(t){ cvT(x,t,d.W/2,y,{serif:true,b:true,size:15,align:"center"}); y+=21; });
+    cvT(x,"NOMOR : "+(s.no||"-"),d.W/2,y+2,{serif:true,size:14,align:"center"}); y+=30;
+    cvT(x,"TENTANG",d.W/2,y,{serif:true,size:14,align:"center"}); y+=21;
+    cvT(x,"MUTASI JABATAN KARYAWAN",d.W/2,y,{serif:true,b:true,size:14,align:"center"}); y+=34;
+    cvT(x,"DIREKSI PT JASA MARGA (PERSERO) Tbk,",d.W/2,y,{serif:true,b:true,size:14,align:"center"}); y+=32;
+    function blok(label, items, num){
+      cvT(x,label,L,y,serif); cvT(x,":",175,y,serif);
+      items.forEach(function(t,i){ var mk=num?(i+1)+".":String.fromCharCode(97+i)+"."; cvT(x,mk,188,y,serif); y=cvWrap(x,t,212,y,R-212,lh,serif)+4; });
+      y+=8;
+    }
+    blok("Menimbang",["bahwa dalam rangka penyegaran, pengembangan karier, dan pemenuhan kebutuhan organisasi, dipandang perlu melakukan mutasi jabatan karyawan;",
+      "bahwa karyawan yang namanya tercantum dalam Lampiran Keputusan ini dipandang cakap dan memenuhi syarat untuk dimutasikan;",
+      "bahwa berdasarkan pertimbangan sebagaimana dimaksud pada huruf a dan b, perlu menetapkan Keputusan Direksi tentang Mutasi Jabatan Karyawan."],false);
+    blok("Mengingat",["Anggaran Dasar Perusahaan beserta perubahannya;","Peraturan Perusahaan tentang Kepegawaian yang berlaku;",
+      "Keputusan Direksi tentang Pola Karier dan Mutasi Karyawan;","Keputusan Direksi tentang Biaya Perjalanan Dinas Mutasi (SPPD Mutasi)."],true);
+    cvT(x,"MEMUTUSKAN :",d.W/2,y+4,{serif:true,b:true,size:14,align:"center"}); y+=30;
+    function dict(label, t, bold){ cvT(x,label,L,y,serif); cvT(x,":",175,y,serif); y=cvWrap(x,t,188,y,R-188,lh,Object.assign({b:!!bold},serif))+8; }
+    dict("Menetapkan","KEPUTUSAN DIREKSI TENTANG MUTASI JABATAN KARYAWAN.",true);
+    dict("PERTAMA","Memindahkan karyawan sebagaimana tercantum dalam Lampiran Keputusan ini dari jabatan dan unit kerja lama ke jabatan dan unit kerja baru.");
+    dict("KEDUA","Karyawan yang dimutasikan berhak atas fasilitas Surat Perintah Perjalanan Dinas (SPPD) Mutasi sesuai ketentuan yang berlaku di Perusahaan.");
+    dict("KETIGA","Keputusan ini berlaku sejak tanggal "+tglPanjang(s.efektif)+", dengan ketentuan apabila di kemudian hari terdapat kekeliruan akan diperbaiki sebagaimana mestinya.");
+    y=sign(y+14);
+    cvT(x,"Tembusan: 1. Direksi; 2. Group Head Human Capital Services; 3. Yang bersangkutan.",L,Math.min(y+18,d.H-46),{serif:true,size:11.5,color:"#333"});
+    cvT(x,"Halaman 1 dari 2",R,d.H-40,{size:10,color:"#777",align:"right"});
+  } else {
+    var y2=134;
+    [["LAMPIRAN","KEPUTUSAN DIREKSI PT JASA MARGA (PERSERO) Tbk"],["NOMOR",s.no||"-"],["TANGGAL",tglPanjang(s.tgl)]].forEach(function(r){ cvT(x,r[0],L,y2,serif); cvT(x,": "+r[1],170,y2,serif); y2+=lh+2; });
+    y2+=16; cvT(x,"DAFTAR KARYAWAN YANG DIMUTASIKAN",d.W/2,y2,{serif:true,b:true,size:14,align:"center"}); y2+=18;
+    y2=cvTable(x,L,y2,[["No",34,"c"],["Nama / NPP",104],["Grade / Level",62,"c"],["Jabatan Lama",92],["Unit Kerja Lama",94],["Jabatan Baru",92],["Unit Kerja Baru",94],["Terhitung Mulai Tanggal",82,"c"]],
+      [["1.",ctx.nama+" / "+ctx.npp,(ctx.grade||"-")+" / "+(ctx.level||"-"),s.jabLama||"-",kantorNama(s.asal),s.jabBaru||"-",kantorNama(s.tujuan),tglPanjang(s.efektif)]],{serif:true,size:11.5});
+    y2=cvWrap(x,"Hak dan fasilitas perjalanan dinas mutasi diberikan sesuai ketentuan SPPD Mutasi. Jarak kantor lama ke kantor baru melalui jalur darat: "+km(distKm(s.asal,s.tujuan))+".",L,y2+30,R-L,lh,{serif:true,size:12.5});
+    sign(y2+30);
+    cvT(x,"Halaman 2 dari 2",R,d.H-40,{size:10,color:"#777",align:"right"});
+  }
+  return cvDone(d);
+}
+
+/* ---------- Kartu Keluarga (spesimen, tanpa lambang) ---------- */
+function docKK(ctx){
+  var d=cvNew(1123,794,"#fbfcf8"), x=d.x, rows=kkRows(ctx), kp=kotaProv(ctx.kampung||kotaOf(ctx.sk.asal)), kep=rows[0];
+  var nokk=String(kep.nik||"").slice(0,6)+String(100000+hnum("kk"+ctx.npp)%900000)+"0001";
+  cvBox(x,24,24,d.W-48,d.H-78,null,"#8aa1b5");
+  cvT(x,"KARTU KELUARGA",d.W/2,72,{b:true,size:26,align:"center",color:"#1b2b3a"});
+  cvT(x,"No. "+nokk.slice(0,16),d.W/2,98,{b:true,size:15,align:"center",color:"#1b2b3a"});
+  cvT(x,"Spesimen untuk prototipe – bukan dokumen kependudukan resmi",d.W/2,118,{size:11.5,i:true,align:"center",color:"#b4232f"});
+  var info=[["Nama Kepala Keluarga",kep.nama.toUpperCase()],["Alamat","JL. CONTOH RAYA NO. "+(1+hnum(ctx.npp)%88)],["RT/RW",pad(1+hnum("rt"+ctx.npp)%12)+"/"+pad(1+hnum("rw"+ctx.npp)%9)],["Desa/Kelurahan","KELURAHAN CONTOH"]];
+  var info2=[["Kecamatan","KECAMATAN CONTOH"],["Kabupaten/Kota",kp.kota.toUpperCase()],["Kode Pos",String(50000+hnum("kp"+ctx.npp)%49999)],["Provinsi",kp.prov.toUpperCase()]];
+  var y=150; info.forEach(function(r,i){ cvT(x,r[0],50,y+i*22,{size:12.5}); cvT(x,": "+r[1],215,y+i*22,{size:12.5,b:true}); });
+  info2.forEach(function(r,i){ cvT(x,r[0],600,y+i*22,{size:12.5}); cvT(x,": "+r[1],740,y+i*22,{size:12.5,b:true}); });
+  var y2=cvTable(x,44,y+100,[["No",36,"c"],["Nama Lengkap",210],["NIK",160,"c"],["Jenis Kelamin",100,"c"],["Tempat Lahir",150],["Tanggal Lahir",120,"c"],["Status Hubungan Dalam Keluarga",150],["Kewarganegaraan",109,"c"]],
+    rows.map(function(m,i){ return [String(i+1),String(m.nama).toUpperCase(),m.nik||"-",nikJk(m.nik),kp.kota.toUpperCase(),m.tgl?fmtDate(m.tgl):"-",String(m.hub).toUpperCase(),"WNI"]; }),{size:12,head:"#dfe9e1"});
+  cvT(x,"Data anggota keluarga sama dengan tabel keluarga di database (NIK, nama, tanggal lahir, hubungan). NIK karyawan dibuat otomatis untuk contoh.",50,y2+26,{size:11,i:true,color:"#555"});
+  cvT(x,"Dikeluarkan tanggal: "+fmtDate("2024-01-15"),d.W-300,y2+64,{size:12});
+  cvBox(x,d.W-300,y2+76,240,70,null,"#c9c9c9"); cvT(x,"(tanpa tanda tangan & cap – spesimen)",d.W-180,y2+116,{size:11,i:true,color:"#999",align:"center"});
+  return cvDone(d);
+}
+
+/* ---------- Foto buku rekening payroll (bank fiktif) ---------- */
+function rekNo(npp){ var s="1"+"7"+npp+"0"+(hnum(npp)%10)+String(hnum("r"+npp)%10); return s.slice(0,3)+"-"+s.slice(3,6)+"-"+s.slice(6); }
+function docRek(ctx){
+  var d=cvNew(1000,700,"#cfc9bf"), x=d.x;
+  x.save(); x.translate(500,350); x.rotate(-0.035);
+  x.shadowColor="rgba(0,0,0,0.35)"; x.shadowBlur=22; x.shadowOffsetY=8; cvBox(x,-400,-260,800,520,"#fffdf6",null,10); x.shadowColor="transparent";
+  cvBox(x,-400,-260,800,92,"#0f4c75",null,10); cvBox(x,-400,-190,800,22,"#0f4c75",null);
+  x.beginPath(); x.arc(-342,-214,26,0,Math.PI*2); x.fillStyle="#f2b134"; x.fill(); cvT(x,"BDS",-342,-209,{b:true,size:15,color:"#0f4c75",align:"center"});
+  cvT(x,FIKTIF.bank,-300,-218,{b:true,size:24,color:"#fff"}); cvT(x,"BUKU TABUNGAN · TABUNGAN PAYROLL",-300,-192,{size:13,color:"#d8e6f3"});
+  var rowsR=[["Nama Nasabah",String(ctx.nama).toUpperCase()],["No. Rekening",rekNo(ctx.npp)],["NPP / ID Payroll",ctx.npp],["Cabang","KCP "+String(kotaOf(ctx.sk.tujuan||ctx.sk.asal)).toUpperCase()],["Jenis Tabungan","Tabungan Payroll Karyawan"],["Mata Uang","IDR"]];
+  var y=-118; rowsR.forEach(function(r){ cvT(x,r[0],-360,y,{size:15,color:"#4a5563"}); cvT(x,": "+r[1],-170,y,{size:17,b:true,mono:r[0]==="No. Rekening",color:"#1d2733"}); y+=40; });
+  cvLine(x,-370,y+2,370,y+2,1,"#d5d0c4");
+  cvT(x,"Nomor rekening di atas adalah nomor contoh (dummy), bukan rekening asli.",-360,y+30,{size:12.5,i:true,color:"#8a5a00"});
+  cvBox(x,210,120,150,110,null,"#b8b2a6",6); cvT(x,"(cap bank fiktif)",285,180,{size:11,i:true,color:"#a39d92",align:"center"});
+  x.restore();
+  return cvDone(d);
+}
+
+/* ---------- E-ticket pesawat / kereta (operator fiktif) ---------- */
+function legInfo(o, leg){
+  var pul=leg==="pulang", a=titikById(o.tKantor), b=titikById(o.tDom), from=pul?a:b, to=pul?b:a, plane=o.alat==="Pesawat", br=plane?FIKTIF.pesawat:FIKTIF.kereta, h=hnum(o.no+leg);
+  var jam=hhmm(pul?o.jamPulang:o.jamPergi)||(pul?"07:"+pad(10+h%40):"16:"+pad(5+h%50));
+  var dur=plane?55+h%45:Math.max(35, Math.round((+o.jarak||120)/70*60));
+  var kantor=o.skema==="kantor", harga=kantor?(+(pul?o.biayaPulang:o.biayaPergi)||0):(+(pul?o.nomPulang:o.nomPergi)||0);
+  var op=(pul?o.opPulang:o.opPergi)||br.nama;
+  return {pul:pul, from:from, to:to, plane:plane, br:br, tgl:pul?o.pulang:o.pergi, jam:jam, tiba:jamPlus(jam,dur), dur:dur, harga:harga, op:op,
+    kode:(br.kode+String(h).slice(-4)).replace(/0/g,"X").slice(0,6), noKa:plane?br.kode+"-"+(120+h%780):br.kode+" "+(101+h%90), kursi:plane?(8+h%22)+"ABCDEF".charAt(h%6):"EKS-"+(1+h%6)+" / "+(1+h%13)+"ABCD".charAt(h%4)};
+}
+function docTicket(o, leg, nama, npp){
+  var d=cvNew(794,1123), x=d.x, g=legInfo(o,leg), col=g.plane?"#0b5f78":"#6b2236";
+  cvBox(x,0,0,d.W,120,col,null);
+  x.beginPath(); x.arc(70,60,30,0,Math.PI*2); x.fillStyle="#fff"; x.fill(); cvT(x,g.br.kode,70,67,{b:true,size:20,color:col,align:"center"});
+  cvT(x,g.br.nama,118,56,{b:true,size:24,color:"#fff"}); cvT(x,(g.plane?"Maskapai":"Operator kereta")+" fiktif · contoh untuk prototipe",118,80,{size:12.5,color:"#e3eef3"});
+  cvT(x,"E-TICKET",724,52,{b:true,size:22,color:"#fff",align:"right"}); cvT(x,g.pul?"PERJALANAN PULANG":"PERJALANAN PERGI",724,76,{size:12.5,color:"#e3eef3",align:"right"});
+  cvBox(x,40,146,714,92,"#f3f6f9",null,10);
+  cvT(x,"Kode Booking",64,176,{size:12.5,color:"#5a6579"}); cvT(x,g.kode,64,214,{b:true,size:32,mono:true,color:"#14213a"});
+  cvT(x,"Nomor Tiket PP",330,176,{size:12.5,color:"#5a6579"}); cvT(x,o.no,330,206,{b:true,size:17,color:"#14213a"});
+  cvT(x,g.plane?"No. Penerbangan":"Nama / No. KA",560,176,{size:12.5,color:"#5a6579"}); cvT(x,g.noKa,560,206,{b:true,size:17,color:"#14213a"});
+  cvT(x,hariTgl(g.tgl),40,286,{b:true,size:16,color:"#14213a"});
+  cvT(x,(g.from?g.from.kode:"—"),40,356,{b:true,size:52,color:col}); cvT(x,(g.to?g.to.kode:"—"),754,356,{b:true,size:52,color:col,align:"right"});
+  cvLine(x,210,338,584,338,2,"#c3ccd8"); cvT(x,(g.plane?"✈":"▶")+"  "+Math.floor(g.dur/60)+"j "+pad(g.dur%60)+"m",397,328,{size:14,color:"#5a6579",align:"center"});
+  cvT(x,g.jam.replace(":","."),40,392,{b:true,size:20}); cvT(x,g.tiba.replace(":","."),754,392,{b:true,size:20,align:"right"});
+  cvWrap(x,g.from?g.from.nama:"-",40,418,330,18,{size:13,color:"#3b4453"}); cvWrap(x,g.to?g.to.nama:"-",424,418,330,18,{size:13,color:"#3b4453",align:"left"});
+  var y=cvTable(x,40,480,[["Nama Penumpang",230],["ID Karyawan",120,"c"],["Tipe",80,"c"],["Kelas",130,"c"],[g.plane?"Kursi":"Gerbong / Kursi",154,"c"]],
+    [[String(nama||"-").toUpperCase(),"NPP "+npp,"Dewasa",o.kelas||kelasOf(o.alat),g.kursi]],{size:13});
+  y=cvTable(x,40,y+24,[["Rincian",500],["Jumlah",214,"r"]],[["Tiket "+o.alat+" kelas "+(o.kelas||kelasOf(o.alat))+" · "+(g.from?g.from.kode:"")+" → "+(g.to?g.to.kode:"")+" · 1 penumpang",rp(g.harga)],["Total dibayar",rp(g.harga)]],{size:13});
+  cvT(x,"Operator: "+g.op+" · Dipesan "+(o.skema==="kantor"?"oleh HCIS melalui "+FIKTIF.agen+" (agen fiktif)":"sendiri oleh karyawan (reimburse)"),40,y+30,{size:12.5,color:"#3b4453"});
+  cvWrap(x,g.plane?"Lapor diri (check-in) paling lambat 60 menit sebelum keberangkatan. Bawa kartu identitas yang sesuai dengan nama pada tiket.":"Tiba di stasiun paling lambat 30 menit sebelum keberangkatan. Tunjukkan kode booking dan kartu identitas saat boarding.",40,y+58,714,18,{size:12,color:"#5a6579"});
+  var bx=40, h=hnum(g.kode); for(var i=0;i<92;i++){ var w=1+((h>>(i%24))&3); if(i%2===0) cvBox(x,bx,y+100,w,54,"#14213a",null); bx+=w+1; }
+  cvT(x,g.kode+" · "+o.no+" · "+(g.pul?"PULANG":"PERGI"),40,y+174,{mono:true,size:12,color:"#3b4453"});
+  return cvDone(d);
+}
+
+/* ---------- Bukti transaksi (reimburse) & tagihan travel agent (dipesankan kantor) ---------- */
+function docReceipt(o, leg, ctx){
+  var d=cvNew(794,1123), x=d.x, g=legInfo(o,leg), trx="TRX"+String(hnum("trx"+o.no+leg)).slice(0,9), tgl=g.tgl?addDays(g.tgl,-(3+hnum(o.no)%5)):(o.diajukan||isoToday());   /* dibayar beberapa hari sebelum berangkat */
+  cvT(x,FIKTIF.agen.toUpperCase(),397,80,{b:true,size:24,align:"center",color:"#0f4c75"});
+  cvT(x,"Agen perjalanan fiktif · contoh untuk prototipe",397,102,{size:12,align:"center",color:"#5a6579"});
+  cvLine(x,60,124,734,124,1.5,"#0f4c75");
+  cvT(x,"BUKTI PEMBAYARAN",397,168,{b:true,size:20,align:"center"});
+  var info=[["No. Transaksi",trx],["Tanggal Transaksi",fmtDate(tgl)],["Nama Pemesan",String(ctx.nama).toUpperCase()+" (NPP "+ctx.npp+")"],["Kode Booking",g.kode],["Metode Pembayaran","Transfer – "+FIKTIF.bank+" (fiktif)"],["Status","LUNAS"]];
+  var y=212; info.forEach(function(r){ cvT(x,r[0],80,y,{size:14,color:"#4a5563"}); cvT(x,": "+r[1],270,y,{size:14,b:true}); y+=28; });
+  y=cvTable(x,60,y+18,[["Deskripsi",470],["Jumlah",204,"r"]],[["Tiket "+o.alat+" kelas "+(o.kelas||kelasOf(o.alat))+" ("+(g.pul?"pulang":"pergi")+") "+(g.from?g.from.label+" ("+g.from.kode+")":"")+" → "+(g.to?g.to.label+" ("+g.to.kode+")":"")+", "+fmtDate(g.tgl)+" "+g.jam.replace(":",".")+", 1 penumpang",rp(g.harga)],["Biaya layanan",rp(0)],["TOTAL DIBAYAR",rp(g.harga)]],{size:13.5});
+  cvT(x,"Terbilang: "+terbilang(g.harga),60,y+30,{size:13,i:true});
+  x.save(); x.translate(560,y+120); x.rotate(-0.22); cvBox(x,-90,-34,180,64,null,"#1d7a46",8); x.lineWidth=3; x.strokeStyle="#1d7a46"; x.stroke(); cvT(x,"LUNAS",0,12,{b:true,size:34,color:"#1d7a46",align:"center"}); x.restore();
+  cvT(x,"Simpan bukti ini sebagai lampiran penggantian biaya (reimburse) Tiket Pulang Pergi.",60,y+200,{size:12,color:"#5a6579"});
+  return cvDone(d);
+}
+function docInvoice(o, ctx){
+  var d=cvNew(794,1123), x=d.x, p=legInfo(o,"pulang"), q2=legInfo(o,"pergi"), no="INV/"+(String(o.pulang||isoToday()).slice(0,4))+"/"+String(hnum("inv"+o.no)).slice(0,5), tot=p.harga+q2.harga;
+  cvT(x,FIKTIF.agen.toUpperCase(),60,80,{b:true,size:24,color:"#0f4c75"}); cvT(x,"Agen perjalanan fiktif · contoh untuk prototipe",60,102,{size:12,color:"#5a6579"});
+  cvT(x,"INVOICE / TAGIHAN",734,80,{b:true,size:22,align:"right"}); cvT(x,"No. "+no,734,104,{size:13,align:"right"});
+  cvLine(x,60,124,734,124,1.5,"#0f4c75");
+  cvT(x,"Kepada Yth.",60,160,{size:13,color:"#4a5563"}); cvT(x,"PT Jasa Marga (Persero) Tbk",60,182,{b:true,size:14}); cvT(x,"u.p. Human Capital Information System (HCIS)",60,202,{size:13});
+  [["Tanggal Invoice",fmtDate(o.eticketAt?String(o.eticketAt).slice(0,10):isoToday())],["Jatuh Tempo","14 hari setelah invoice"],["Referensi",o.no]].forEach(function(r,i){ cvT(x,r[0],450,160+i*22,{size:13,color:"#4a5563"}); cvT(x,": "+r[1],570,160+i*22,{size:13,b:true}); });
+  var y=cvTable(x,60,250,[["No",36,"c"],["Uraian",380],["Penumpang",140],["Jumlah",118,"r"]],
+    [[ "1","Tiket "+o.alat+" kelas "+(o.kelas||kelasOf(o.alat))+" (pulang) "+(p.from?p.from.kode:"")+" → "+(p.to?p.to.kode:"")+", "+fmtDate(p.tgl)+" "+p.jam.replace(":",".")+" · kode booking "+p.kode,String(ctx.nama).toUpperCase(),rp(p.harga)],
+     ["2","Tiket "+o.alat+" kelas "+(o.kelas||kelasOf(o.alat))+" (pergi) "+(q2.from?q2.from.kode:"")+" → "+(q2.to?q2.to.kode:"")+", "+fmtDate(q2.tgl)+" "+q2.jam.replace(":",".")+" · kode booking "+q2.kode,String(ctx.nama).toUpperCase(),rp(q2.harga)],
+     ["","TOTAL TAGIHAN","",rp(tot)]],{size:13});
+  cvT(x,"Terbilang: "+terbilang(tot),60,y+28,{size:13,i:true});
+  cvT(x,"Pembayaran ke rekening "+FIKTIF.bank+" (fiktif) a.n. "+FIKTIF.agen+": 000-000-0000 (nomor contoh).",60,y+60,{size:13});
+  cvT(x,"Hormat kami,",560,y+120,{size:13}); cvBox(x,540,y+132,160,60,null,"#c9c9c9"); cvT(x,FIKTIF.agen,620,y+214,{b:true,size:13,align:"center"});
+  return cvDone(d);
+}
+var DOC_GEN = {
+  sk:function(c){ return [docSK(c,1), docSK(c,2)]; },
+  kk:function(c){ return [docKK(c)]; },
+  rek:function(c){ return [docRek(c)]; },
+  tiket_pulang:function(c){ return c.tp?[docTicket(c.tp,"pulang",c.nama,c.npp)]:null; },
+  tiket_pergi:function(c){ return c.tp?[docTicket(c.tp,"pergi",c.nama,c.npp)]:null; },
+  bukti_pulang:function(c){ return c.tp?[docReceipt(c.tp,"pulang",c)]:null; },
+  bukti_pergi:function(c){ return c.tp?[docReceipt(c.tp,"pergi",c)]:null; },
+  tagihan_travel:function(c){ return c.tp?[docInvoice(c.tp,c)]:null; }
+};
+function dummyFile(k,name,total,ctx){
+  var g=DOC_GEN[k], imgs=null;
+  try{ if(g) imgs=g(ctx||docCtxEmp()); }catch(e){ try{ console.warn("[SPPD] dokumen contoh:", e); }catch(x){} imgs=null; }
+  if(!imgs || !imgs[0]){ imgs=[]; for(var i=1;i<=total;i++) imgs.push(makeDummy(docLabel(k),name,i,total)); }
+  return {name:name, type:"dummy", thumb:imgs[0], pages:imgs.length, imgs:imgs};
 }
 function pdfDoc(fl){ return window.pdfjsLib.getDocument({data:new Uint8Array(fl.data.slice(0)), isEvalSupported:false}).promise; }
 function pageImg(doc,n,w){
@@ -1872,24 +2114,7 @@ function vTppDetail(){
 }
 /* ---------- Pratinjau e-ticket (contoh; pulang & pergi) ---------- */
 function etkAvail(o){ return o.skema==="kantor"?!!o.eticketAt:!!(o.docs&&o.docs.tiket_pulang&&o.docs.tiket_pergi); }
-function etkPage(o, leg, nama, npp){
-  try{
-    var pul=leg==="pulang", a=titikById(o.tKantor), b=titikById(o.tDom), from=pul?a:b, to=pul?b:a;
-    var c=document.createElement("canvas"); c.width=600; c.height=800; var x=c.getContext("2d");
-    x.fillStyle="#ffffff"; x.fillRect(0,0,600,800); x.fillStyle="#002A5C"; x.fillRect(0,0,600,90);
-    x.fillStyle="#ffffff"; x.font="bold 24px sans-serif"; x.fillText("E-TICKET "+(pul?"PULANG":"PERGI"),30,48); x.font="15px sans-serif"; x.fillText("Contoh dummy · bukan tiket asli",30,74);
-    x.fillStyle="#08578F"; x.font="bold 54px sans-serif"; x.fillText((from?from.kode:"—")+"  →  "+(to?to.kode:"—"),30,180);
-    x.fillStyle="#14213a"; x.font="17px sans-serif"; x.fillText((from?from.nama:"-"),30,214); x.fillText("→ "+(to?to.nama:"-"),30,240);
-    var rowsE=[["Penumpang",nama+" / NPP "+npp],["Nomor Tiket PP",o.no],["Perjalanan",pul?"Pulang (kantor baru → domisili)":"Pergi (domisili → kantor baru)"],
-      ["Tanggal",fmtDate(pul?o.pulang:o.pergi)+((pul?o.jamPulang:o.jamPergi)?"  ·  "+hhmm(pul?o.jamPulang:o.jamPergi):"")],["Transportasi",o.alat+" · "+(o.kelas||kelasOf(o.alat))],
-      o.skema==="kantor"?["Operator",(pul?o.opPulang:o.opPergi)||"-"]:["File diunggah",(o.docs&&o.docs[pul?"tiket_pulang":"tiket_pergi"])||"-"],
-      ["Dipesankan oleh",o.skema==="kantor"?"HCIS PT Jasa Marga (Persero) Tbk":"Karyawan (reimburse)"]];
-    var y=300; rowsE.forEach(function(r){ x.fillStyle="#5a6579"; x.font="15px sans-serif"; x.fillText(r[0],30,y); x.fillStyle="#14213a"; x.font="bold 17px sans-serif"; x.fillText(String(r[1]).slice(0,48),210,y); y+=46; });
-    x.strokeStyle="#dde3ec"; x.setLineDash([8,6]); x.beginPath(); x.moveTo(30,y+6); x.lineTo(570,y+6); x.stroke(); x.setLineDash([]);
-    x.fillStyle="#9aa6bb"; x.font="14px sans-serif"; x.fillText("Prototipe JM-Click · data contoh",30,770);
-    return c.toDataURL("image/png");
-  }catch(e){ return null; }
-}
+function etkPage(o, leg, nama, npp){ try{ return docTicket(o, leg, nama, npp); }catch(e){ return null; } }
 function etkPreview(o, nama, npp){
   var key="etk_"+o.no, imgs=[etkPage(o,"pulang",nama,npp), etkPage(o,"pergi",nama,npp)];
   S.files[key]={name:"E-ticket "+o.no+" (pulang & pergi)", type:"dummy", thumb:imgs[0], pages:2, imgs:imgs, label:"E-ticket "+o.no};
@@ -1916,7 +2141,7 @@ function tppSysDocs(){
   var s=subFor(SK.no), rek=s&&s.form&&s.form.docs?s.form.docs.rek:null;
   var list=[["tsys_sk","sk","SK Mutasi",baseName(SK.fileSk),"Data Karyawan"],["tsys_kk","kk","Kartu Keluarga",baseName(EMP.fileKk),"Data Karyawan"],["tsys_rek","rek","Foto rekening payroll",rek,"pengajuan SPPD Mutasi"]];
   list.forEach(function(d){ if(!d[3]) return;
-    if(!S.files[d[0]] || S.files[d[0]].name!==d[3]){ S.files[d[0]]=dummyFile(d[1],d[3],d[1]==="sk"?2:1); }
+    if(!S.files[d[0]] || S.files[d[0]].name!==d[3]){ var own=S.files[d[1]]; S.files[d[0]]=(d[1]==="rek" && own && own.thumb && own.type!=="dummy")?Object.assign({},own):dummyFile(d[1],d[3],d[1]==="sk"?2:1); }
     S.files[d[0]].label=d[2]+" · diambil dari "+d[4]; });
   return list;
 }
@@ -2599,7 +2824,7 @@ function openHcFile(t,k){
   var sub=subBy(t); if(!sub) return;
   if(isMine(sub) && S.files[k] && S.files[k].thumb){ S.preview=k; render(); renderAllPages(k); return; }
   var key="hc_"+t+"_"+k, name=sub.form.docs[k], n=k==="sk"?2:1;
-  if(!S.files[key]){ var imgs=[]; for(var i=1;i<=n;i++) imgs.push(makeDummy(docLabel(k),name,i,n)); S.files[key]={name:name, type:"dummy", thumb:imgs[0], pages:n, imgs:imgs, label:docLabel(k)+" · "+subEmp(sub).nama+(k==="sk"||k==="kk"?" (Data Karyawan)":"")}; }
+  if(!S.files[key]){ S.files[key]=dummyFile(k,name,n,docCtxSub(sub)); S.files[key].label=docLabel(k)+" · "+subEmp(sub).nama+(k==="sk"||k==="kk"?" (Data Karyawan)":""); }
   S.preview=key; render();
 }
 /* Tombol "Reset data demo" di halaman login. Semua logika ada di fungsi database reset_demo()
