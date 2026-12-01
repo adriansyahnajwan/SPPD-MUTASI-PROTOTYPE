@@ -10,7 +10,7 @@ Prototipe konsep (web, tampilan laptop) untuk digitalisasi SPPD Mutasi dan Tiket
 4. Accounting & Tax (ATA): BELUM (akun sudah ada, halaman belum)
 
 ## Login & role
-Satu halaman login, pilih role Karyawan, HCIS, OAD (Office Administration), atau PFA (tombol 2x2; label PFA tampil "PFA (Procurement & Fixed Asset)"). Pengguna cukup mengisi NPP (5 digit angka) + password; tidak ada email di tampilan. Semua akun demo memakai password demo yang terisi otomatis di halaman login. Role dari tabel `akun` harus cocok dengan pilihan, dan unit kerja (karyawan.unit) harus sesuai: karyawan → halaman karyawan; hcis / dept_head_hcis / group_head (unit Human Capital Services) → HCIS; oad (Office Administration) → OAD; pfa (Procurement & Fixed Asset) → PFA; ata belum punya halaman. Salah pilih → pesan "Pilih … untuk masuk".
+Satu halaman login, pilih role dengan 4 tombol singkat dalam satu baris, ukuran sama: "Karyawan", "HCIS", "OAD", "PFA" (tanpa kepanjangan). Kepanjangan role (Human Capital Information System / Office Administration / Procurement & Fixed Asset) tampil di topbar setelah login, di bawah nama dan jabatan; chip di sebelah logo tetap singkatan. Pengguna cukup mengisi NPP (5 digit angka) + password; tidak ada email di tampilan. Semua akun demo memakai password demo yang terisi otomatis di halaman login. Role dari tabel `akun` harus cocok dengan pilihan, dan unit kerja (karyawan.unit) harus sesuai: karyawan → halaman karyawan; hcis / dept_head_hcis / group_head (unit Human Capital Services) → HCIS; oad (Office Administration) → OAD; pfa (Procurement & Fixed Asset) → PFA; ata belum punya halaman. Salah pilih → pesan "Pilih … untuk masuk".
 - Karyawan: Budi Santoso, NPP 10234
 - HCIS: Dewi Lestari, NPP 20117
 - OAD: Rudi Hartono, NPP 30045

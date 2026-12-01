@@ -119,8 +119,7 @@ input::placeholder{color:#a3aab6}
 .hs em.oad{background:#fff1dc;color:#8a4b00}
 .hs em.pfa{background:#efe9fb;color:#5b3ea6}
 .hs em.ata{background:#e6f5ec;color:#1d6b40}
-.seg.roles{grid-auto-flow:row;grid-template-columns:1fr 1fr}
-.seg.roles button{height:auto;min-height:38px;padding:6px 10px;line-height:1.2;font-size:12.5px}
+.prof .rolefull{display:block;font-size:11px;color:var(--muted)}
 .hs{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10.5px;color:var(--muted);text-align:center;position:relative;line-height:1.25}
 .hs i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#fff;border:1.5px solid #cfd8e2;font-weight:700;font-size:12px;z-index:1}
 .hs::before{content:"";position:absolute;top:13px;left:-50%;width:100%;height:2px;background:#dfe6ee}
@@ -1691,13 +1690,13 @@ function chipFor(i){ return chip({label:STATUS_FLOW[i], cls:STATUS_CLS[i]}); }
 var CRUMB_SPPD="Travel Management / SPPD Mutasi";
 
 /* Role di halaman login. Karyawan & staf memakai NPP + password demo yang sama. */
-var LOGIN_ROLES = [["karyawan","Karyawan"],["hcis","HCIS"],["oad","OAD (Office Administration)"],["pfa","PFA (Procurement & Fixed Asset)"]];
+var LOGIN_ROLES = [["karyawan","Karyawan"],["hcis","HCIS"],["oad","OAD"],["pfa","PFA"]];   /* kepanjangan tampil di topbar setelah login */
 var LOGIN_NPP = {hcis:"20117", oad:"30045", pfa:"50021"};
 function vLogin(){
   var r=S.loginRole||"karyawan", def=r==="karyawan"?EMP.npp:LOGIN_NPP[r];
   return '<div class="loginw"><div class="hero"><div class="disc">'+logo("lg")+'</div><h2>JM-Click</h2></div>'+
   '<div class="lform" data-form="login">'+
-  '<div class="seg roles">'+LOGIN_ROLES.map(function(x){ return '<button data-act="lrole" data-v="'+x[0]+'" class="'+(r===x[0]?'on':'')+'">'+x[1]+'</button>'; }).join("")+'</div>'+
+  '<div class="seg">'+LOGIN_ROLES.map(function(x){ return '<button data-act="lrole" data-v="'+x[0]+'" class="'+(r===x[0]?'on':'')+'">'+x[1]+'</button>'; }).join("")+'</div>'+
   '<label class="f" for="npp">NPP<input id="npp" type="text" inputmode="numeric" maxlength="5" value="'+esc(S.loginErr?S.loginVal:def)+'" autocomplete="off" placeholder="5 digit NPP"></label>'+
   (S.loginErr?'<span class="ferr" role="alert">'+esc(S.loginErr)+'</span>':'')+
   '<div class="f"><label for="pw" style="font-size:13px;font-weight:600">Password</label><div class="inwrap pw"><input id="pw" type="password" value="contoh123" placeholder="Password"><button type="button" class="eyebtn" data-act="pwtoggle" aria-label="Tampilkan password" aria-pressed="false">'+ic("eye",20)+'</button></div></div>'+
@@ -2421,13 +2420,14 @@ function subBy(t){ return S.subs.filter(function(s){return s.ticket===t;})[0]||n
 
 /* ---------- HCIS views ---------- */
 var ROLE_SHORT = {hcis:"HCIS", oad:"OAD", pfa:"PFA", ata:"ATA"};
+var ROLE_NAME = {hcis:"Human Capital Information System", oad:"Office Administration", pfa:"Procurement & Fixed Asset", ata:"Accounting & Tax"};   /* kepanjangan di topbar */
 var ROLE_FULL = {hcis:"HCIS", oad:"Office Administration (OAD)", pfa:"PFA (Procurement & Fixed Asset)", ata:"Accounting & Tax (ATA)"};
 function isStaff(){ return S.role==="hcis" || S.role==="oad" || S.role==="pfa"; }
 function hcTopbar(){
   var u=unread();
-  return '<header class="topbar"><div class="brandm">'+logo("sm")+'JM-Click <span class="chip" style="margin-left:6px">'+esc(S.role==="pfa"?ROLE_FULL.pfa:ROLE_SHORT[S.role])+'</span></div><div class="sp"></div>'+
+  return '<header class="topbar"><div class="brandm">'+logo("sm")+'JM-Click <span class="chip" style="margin-left:6px">'+esc(ROLE_SHORT[S.role])+'</span></div><div class="sp"></div>'+
     '<button class="bell" data-act="hcbell" aria-label="Notifikasi, '+u+' belum dibaca">'+ic("bell",22)+(u?'<span class="dot">'+u+'</span>':'')+'</button>'+
-    '<div class="prof"><div class="ava">'+ic("user",20)+'</div><div><b>'+esc(HC_USER.nama)+'</b><span class="sub small">'+esc(HC_USER.jabatan)+' · NPP '+esc(HC_USER.npp)+'</span></div></div><button class="btn sm" data-act="logout" style="margin-left:12px">Keluar</button></header>';
+    '<div class="prof"><div class="ava">'+ic("user",20)+'</div><div><b>'+esc(HC_USER.nama)+'</b><span class="sub small">'+esc(HC_USER.jabatan)+' · NPP '+esc(HC_USER.npp)+'</span><span class="rolefull">'+esc(ROLE_NAME[S.role])+'</span></div></div><button class="btn sm" data-act="logout" style="margin-left:12px">Keluar</button></header>';
 }
 function hcSide(){
   var sc=S.screen, r=S.role;
