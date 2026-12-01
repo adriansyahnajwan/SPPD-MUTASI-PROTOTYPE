@@ -114,7 +114,13 @@ input::placeholder{color:#a3aab6}
 .tcard{min-height:200px}
 .g6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
 @media (max-width:1100px){.g6{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.hcsteps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.hcsteps{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
+.hs em{font-style:normal;font-size:9.5px;font-weight:700;padding:1px 7px;border-radius:99px;background:#e8f0f8;color:var(--primary)}
+.hs em.oad{background:#fff1dc;color:#8a4b00}
+.hs em.pfa{background:#efe9fb;color:#5b3ea6}
+.hs em.ata{background:#e6f5ec;color:#1d6b40}
+.seg.roles{grid-auto-flow:row;grid-template-columns:1fr 1fr}
+.seg.roles button{height:auto;min-height:38px;padding:6px 10px;line-height:1.2;font-size:12.5px}
 .hs{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10.5px;color:var(--muted);text-align:center;position:relative;line-height:1.25}
 .hs i{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#fff;border:1.5px solid #cfd8e2;font-weight:700;font-size:12px;z-index:1}
 .hs::before{content:"";position:absolute;top:13px;left:-50%;width:100%;height:2px;background:#dfe6ee}
@@ -381,7 +387,7 @@ div.f{display:flex;flex-direction:column;gap:6px}
 <script>
 (function(){
 "use strict";
-var KEY = "sppd-mutasi-proto-v5";
+var KEY = "sppd-mutasi-proto-v6";
 /* ---------- Supabase (Tahap 1: karyawan, sk_mutasi, pengajuan_sppd, dokumen) ----------
    Hanya publishable key. JANGAN taruh secret/service_role key di sini. */
 var SB_URL = "https://xlgeqdierinojdsfrekf.supabase.co";
@@ -515,7 +521,7 @@ function sbSetStage(sub, c, si0){
   if(sub.kind==="tpp"){ tppSetStage(sub,c,si0); return; }
   sub.tahap=c.stage;
   if(sub.id==null) return;
-  if(si0!=null && sub.statusIdx!==si0) addRiwayat(sub.id, STATUS_FLOW[si0], STATUS_FLOW[sub.statusIdx], HC_USER.npp, ["","Mulai diproses HCIS","Diserahkan ke ATA",""][sub.statusIdx]);
+  if(si0!=null && sub.statusIdx!==si0) addRiwayat(sub.id, STATUS_FLOW[si0], STATUS_FLOW[sub.statusIdx], HC_USER.npp, ["","Mulai diproses HCIS","RAB dikirim ke OAD","Diserahkan ke ATA",""][sub.statusIdx]);
   var id=sub.id, body={tahap_hcis:HC_STAGES[c.stage], status:STATUS_FLOW[sub.statusIdx]};
   dbQueue=dbQueue.then(function(){ return sb("pengajuan_sppd?id=eq."+id, {method:"PATCH", body:body}); })
     .catch(function(e){ toast("Gagal menyimpan tahap ke database: "+sbErr(e)+"."); });
@@ -524,8 +530,8 @@ function sbDeleteSk(no){ return sb("pengajuan_sppd?no_sk=eq."+q(no), {method:"DE
 /* Muat ulang pengajuan dari Supabase (mis. ada kiriman baru dari laptop lain) */
 function refreshSubs(){
   if(S.busy || S.screen==="login") return;
-  var npp=S.role==="hcis"?null:EMP.npp, scr=S.screen;
-  dbQueue.then(function(){ return Promise.all([sbLoadSubs(npp), npp?sbLoadNotifs(npp):null]); })
+  var staff=isStaff(), npp=staff?null:EMP.npp, scr=S.screen;
+  dbQueue.then(function(){ return Promise.all([sbLoadSubs(npp), sbLoadNotifs(staff?HC_USER.npp:npp)]); })
     .then(function(){ if(S.screen===scr && !S.busy && !S.preview && !S.hcDoc) render(); })
     .catch(function(e){ toast("Gagal memuat data dari database: "+sbErr(e)+"."); });
 }
@@ -565,13 +571,13 @@ function notifType(judul, ref){
 function sbLoadNotifs(npp){
   return sb("notifikasi?select=*&penerima_npp=eq."+q(npp)+"&order=dibuat_pada.desc,id.desc").then(function(r){
     S.notifs=(r||[]).map(function(x){ var t=notifType(x.judul,x.referensi);
-      return {id:S.nid++, dbId:x.id, type:t, title:x.judul, body:x.pesan, time:notifTime(x.dibuat_pada), read:!!x.dibaca, ticket:t==="submitted"?x.referensi:undefined}; });
+      return {id:S.nid++, dbId:x.id, type:t, title:x.judul, body:x.pesan, time:notifTime(x.dibuat_pada), read:!!x.dibaca, ticket:t==="submitted"?x.referensi:undefined, ref:x.referensi}; });
   });
 }
-/* Buat notifikasi di Supabase; kalau penerimanya karyawan yang sedang login di browser ini, langsung tampil di lonceng */
+/* Buat notifikasi di Supabase; kalau penerimanya pengguna yang sedang login di browser ini, langsung tampil di lonceng */
 function addNotif(npp, type, title, body, ref){
   if(!npp) return; var n=null;
-  if(S.role!=="hcis" && npp===EMP.npp){ n={id:S.nid++, type:type, title:title, body:body, time:"Hari ini, "+now(), read:false, ticket:type==="submitted"?ref:undefined}; S.notifs.unshift(n); }
+  if(npp===(isStaff()?HC_USER.npp:EMP.npp)){ n={id:S.nid++, type:type, title:title, body:body, time:"Hari ini, "+now(), read:false, ticket:type==="submitted"?ref:undefined, ref:ref}; S.notifs.unshift(n); }
   dbQueue=dbQueue.then(function(){ return sb("notifikasi",{method:"POST", prefer:"return=representation", body:{penerima_npp:npp, judul:title, pesan:body, referensi:ref||null}}); })
     .then(function(r){ if(n && r && r[0]) n.dbId=r[0].id; })
     .catch(function(e){ toast("Gagal menyimpan notifikasi: "+sbErr(e)+"."); });
@@ -674,80 +680,83 @@ function tppFromRow(x){
     docs:(x.dokumen||[]).reduce(function(m,d){ m[d.jenis]=d.nama_file; return m; },{})};
 }
 /* ---------- Supabase Tahap 4: approval, dokumen_pengadaan (login & RLS: lihat sb/authLogin) ---------- */
-var APPROVER = {dept_head_hcis:"20101", oad:"30045", group_head:"20001"};   /* diganti dari tabel akun saat HCIS login */
+var APPROVER = {dept_head_hcis:"20101", oad:"30045", group_head:"20001", pfa:"50021"};   /* diganti dari tabel akun saat staf login */
 function sbLoadApprovers(){
   return sb("akun?select=npp,role&aktif=is.true&order=npp").then(function(r){ (r||[]).forEach(function(x){ if(x.role in APPROVER) APPROVER[x.role]=x.npp; }); });
 }
+/* Nomor objek yang punya approval: RAB (Dept Head HCIS) dan Nota Dinas (Group Head) */
+function apprNos(rab){ var nos=[]; if(!rab) return nos; nos.push(rab.no_rab); (rab.dokumen_pengadaan||[]).forEach(function(p){ if(p.jenis==="ND") nos.push(p.nomor); }); return nos; }
 function sbLoadApprovals(rows){
-  var nos=[]; rows.forEach(function(r){ var d=Array.isArray(r.rab)?r.rab[0]:r.rab; if(!d) return; nos.push(d.no_rab);
-    (d.dokumen_pengadaan||[]).forEach(function(p){ if(p.jenis==="PR") nos.push(p.nomor); }); });
+  var nos=[]; rows.forEach(function(r){ nos=nos.concat(apprNos(one(r.rab))); });
   if(!nos.length) return Promise.resolve([]);
   return sb("approval?select=*&objek_no=in."+inList(nos)+"&order=urutan");
 }
 function apprFor(appr, s){
-  var nos=[]; if(s.rabDb) nos.push(s.rabDb.no_rab); (s.pengDb||[]).forEach(function(p){ if(p.jenis==="PR") nos.push(p.nomor); });
+  var nos=[]; if(s.rabDb) nos.push(s.rabDb.no_rab); (s.pengDb||[]).forEach(function(p){ if(p.jenis==="ND") nos.push(p.nomor); });
   return (appr||[]).filter(function(a){ return nos.indexOf(a.objek_no)>=0; });
 }
-/* Simpan keputusan approval (satu baris per objek + urutan; diperbarui kalau berubah) */
+/* Simpan keputusan approval (satu baris per objek + urutan). Pencatat = akun yang login (NPP & role). */
 function sbApprove(objek, no, urutan, peran, keputusan, catatan){
   if(!no) return;
   var body={objek:objek, objek_no:no, urutan:urutan, approver_npp:APPROVER[peran], peran:peran, keputusan:keputusan,
-    catatan:catatan||null, waktu:keputusan==="Menunggu"?null:new Date().toISOString()};
+    catatan:catatan||null, waktu:keputusan==="Menunggu"?null:new Date().toISOString(), dicatat_oleh:HC_USER.npp, dicatat_role:HC_USER.akunRole||S.role};
   dbQueue=dbQueue.then(function(){ return sb("approval?on_conflict=objek,objek_no,urutan",{method:"POST", prefer:"resolution=merge-duplicates", body:body}); })
     .catch(function(e){ toast("Gagal menyimpan approval: "+sbErr(e)+"."); });
 }
-function sbPrFinal(c){
-  var id=c.pr&&c.pr.dbId; if(!id) return;
+function sbDocFinal(d){
+  var id=d&&d.dbId; if(!id) return;
   dbQueue=dbQueue.then(function(){ return sb("dokumen_pengadaan?id=eq."+id,{method:"PATCH", body:{status:"Final"}}); })
-    .catch(function(e){ toast("Gagal memperbarui status PR: "+sbErr(e)+"."); });
+    .catch(function(e){ toast("Gagal memperbarui status dokumen: "+sbErr(e)+"."); });
 }
-/* Isi PR/PO/GR/Nota Dinas dan tanggal approval dari database kalau belum ada di browser ini */
+/* Isi PR/PO/GR/PB/Nota Dinas dan tanggal approval dari database kalau belum ada di browser ini */
 function hcFromPengadaan(sub,c){
   var by={}, ap=sub.apprDb||[], e=subEmp(sub);
   (sub.pengDb||[]).forEach(function(d){ by[d.jenis]=d; });
   function ok(objek,no,urut){ return ap.filter(function(a){ return a.objek===objek && a.objek_no===no && a.urutan===urut && a.keputusan==="Disetujui"; })[0]; }
   var a1=ok("RAB",c.rab.no,1); if(a1 && !c.dh) c.dh=tsDate(a1.waktu);
-  if(by.PR && !c.pr){ var pr=prDraft(sub,c); pr.no=by.PR.nomor; pr.tgl=shortDate(by.PR.tanggal); pr.value=+by.PR.nilai; pr.dbId=by.PR.id; c.pr=pr; }
-  if(c.pr){ var o=ok("PR",c.pr.no,1), g=ok("PR",c.pr.no,2); if(o && !c.prapp.oad) c.prapp.oad=tsDate(o.waktu); if(g && !c.prapp.gh) c.prapp.gh=tsDate(g.waktu); }
+  if(by.PR && !c.pr){ var pr=prDraft(sub,c); pr.no=by.PR.nomor; pr.tgl=shortDate(by.PR.tanggal); pr.value=+by.PR.nilai; pr.dbId=by.PR.id; pr.by=by.PR.dibuat_oleh; c.pr=pr; }
   if(by.PO && !c.po) c.po={no:by.PO.nomor, vendorNo:"11000"+e.npp, vendor:String(e.nama||"").toUpperCase(), net:+by.PO.nilai, tgl:shortDate(by.PO.tanggal), prNo:c.pr?c.pr.no:"", dbId:by.PO.id};
   if(by.GR && !c.gr) c.gr={matDoc:by.GR.nomor+" - 1", gl:"6119020103", amount:+by.GR.nilai, posting:shortDate(by.GR.tanggal), poNo:c.po?c.po.no:"", dbId:by.GR.id};
-  if(by.ND && !c.nd) c.nd={no:by.ND.nomor, tgl:shortDate(by.ND.tanggal), total:+by.ND.nilai, dbId:by.ND.id};
   if(by.PB && !c.pb) c.pb={no:by.PB.nomor, tgl:shortDate(by.PB.tanggal), total:+by.PB.nilai, dbId:by.PB.id, prNo:c.pr?c.pr.no:"", prTgl:c.pr?c.pr.tgl:""};
+  if(by.ND && !c.nd) c.nd={no:by.ND.nomor, tgl:shortDate(by.ND.tanggal), total:+by.ND.nilai, dbId:by.ND.id};
+  if(c.nd){ var g=ok("ND",c.nd.no,1); if(g && !c.gh) c.gh=tsDate(g.waktu); }
 }
-var DOC_OF_ACT = {hcpr:"PR", hcpo:"PO", hcgr:"GR", hcpb:"PB", hcata:"ND"};
+var DOC_OF_ACT = {hcpr:"PR", hcpo:"PO", hcgr:"GR", hcpb:"PB", hcnd:"ND"};
 var DOC_FLOOR = {PR:1000310120, PO:4000301040, GR:5000392720, ND:3450, PB:200};
 /* Nomor PR/PO/GR/ND berikutnya = nomor terbesar per jenis + 1 (kembali ke awal setelah Reset data demo) */
 function sbNextDocNo(jenis){
   return sb("dokumen_pengadaan?select=nomor&jenis=eq."+jenis).then(function(r){ var n=nextNoFrom(r,"nomor",/(\d+)$/,DOC_FLOOR[jenis]); return jenis==="ND"?"EB.KU06."+n:(jenis==="PB"?"EB3.HM.02."+n:String(n)); });
 }
 /* Buat PR / PO / GR / Nota Dinas: simpan ke dokumen_pengadaan dulu, baru ubah tampilan & tahap */
+var DOC_NAME = {PR:"Purchase Requisition", PO:"Purchase Order", GR:"Goods Receipt", PB:"Permohonan Penggantian Biaya", ND:"Nota Dinas"};
+/* Buat PR (OAD) / PO & GR (PFA) / PB & Nota Dinas (OAD): simpan ke dokumen_pengadaan dulu (pembuat = akun yang login), baru ubah tampilan */
 function hcDocAct(a, sub, c){
-  var jenis=DOC_OF_ACT[a], t=sub.ticket, e=subEmp(sub), st0=c.stage, si0=sub.statusIdx, no;
+  var jenis=DOC_OF_ACT[a], k=jenis.toLowerCase(), t=sub.ticket, e=subEmp(sub), st0=c.stage, si0=sub.statusIdx, no;
   S.hcErr=[]; S.hcDoc=null;
+  if(c[k]){ render(); return; }   /* sudah dibuat (mis. klik ganda) */
   if(!sub.rabDb || !sub.rabDb.id){ S.hcErr=["RAB pengajuan ini belum tersimpan di database."]; render(); toTop(); return; }
+  if(jenis==="PO" && !c.pr){ S.hcErr=["PR belum ada."]; render(); toTop(); return; }
+  if(jenis==="GR" && !c.po){ S.hcErr=["Buat PO dulu sebelum posting GR."]; render(); toTop(); return; }
   if(jenis==="ND" && sub.kind==="tpp" && !c.pb){ S.hcErr=["Buat Permohonan Penggantian Biaya dulu sebelum Nota Dinas ke ATA."]; render(); toTop(); return; }
-  if(S.busy) return; S.busy=true; toast("Menyimpan "+(jenis==="ND"?"Nota Dinas":(jenis==="PB"?"Permohonan Penggantian Biaya":jenis))+"…");
+  if(S.busy) return; S.busy=true; toast("Menyimpan "+DOC_NAME[jenis]+"…");
   var ref={PR:null, PO:c.pr&&c.pr.dbId, GR:c.po&&c.po.dbId, PB:c.gr&&c.gr.dbId, ND:(sub.kind==="tpp"&&c.pb?c.pb.dbId:(c.gr&&c.gr.dbId))}[jenis]||null;
   dbQueue.then(function(){ return sbNextDocNo(jenis); }).then(function(n){
     no=n;
     return sb("dokumen_pengadaan",{method:"POST", prefer:"return=representation", body:{jenis:jenis, nomor:no, rab_id:sub.kind==="tpp"?null:sub.rabDb.id, rab_tpp_id:sub.kind==="tpp"?sub.rabDb.id:null, referensi_id:ref,
-      tanggal:isoToday(), nilai:c.rab.jumlah, status:jenis==="PR"?"Menunggu approval":"Final", dibuat_oleh:HC_USER.npp,
-      path_storage:"pengadaan/"+(sub.kind==="tpp"?"tpp-":"")+jenis.toLowerCase()+"-"+(jenis==="ND"||jenis==="PB"?no.split(".").pop():no)+".pdf"}});
+      tanggal:isoToday(), nilai:c.rab.jumlah, status:jenis==="ND"?"Menunggu approval":"Final", dibuat_oleh:HC_USER.npp, dibuat_role:HC_USER.akunRole||S.role,
+      path_storage:"pengadaan/"+(sub.kind==="tpp"?"tpp-":"")+k+"-"+(jenis==="ND"||jenis==="PB"?no.split(".").pop():no)+".pdf"}});
   }).then(function(r){
-    var row=r&&r[0], id=row&&row.id; S.busy=false; if(row) sub.pengDb=(sub.pengDb||[]).concat([row]);
-    if(jenis==="PR"){ var pr=prDraft(sub,c); pr.no=no; pr.tgl=today(); pr.dbId=id; c.pr=pr; c.stage=5;
-      sbApprove("PR",no,1,"oad","Menunggu"); sbApprove("PR",no,2,"group_head","Menunggu");
-      log("PR "+pr.no+" dibuat dan dikirim ke OAD dan Group Head.","info"); }
-    if(jenis==="PO"){ c.po={no:no, vendorNo:"11000"+e.npp, vendor:e.nama.toUpperCase(), net:c.rab.jumlah, tgl:today(), prNo:c.pr.no, dbId:id}; log("PO "+c.po.no+" diterbitkan.","ok"); }
-    if(jenis==="GR"){ c.gr={matDoc:no+" - 1", gl:"6119020103", amount:c.rab.jumlah, posting:today(), poNo:c.po.no, dbId:id}; log("GR "+c.gr.matDoc+" diposting.","ok"); }
-    if(jenis==="PB"){ c.pb={no:no, tgl:today(), total:c.rab.jumlah, dbId:id, prNo:c.pr.no, prTgl:c.pr.tgl}; log("Permohonan Penggantian Biaya "+no+" dibuat untuk "+t+".","ok"); }
-    if(jenis==="ND"){ c.nd={no:no, tgl:today(), total:c.rab.jumlah, dbId:id}; c.stage=8;
-      log("Berkas "+t+" diserahkan ke Accounting & Tax (Nota Dinas "+c.nd.no+").","ok");
-      if(sub.kind==="tpp") hcNotifyEmp(sub,"Tiket PP diteruskan ke Accounting & Tax","Nomor "+t+" sudah diverifikasi HCS dan sedang diproses pembayarannya oleh Accounting & Tax.");
-      else { hcSetEmpStatus(sub,2); hcNotifyEmp(sub,"Pengajuan diteruskan ke Accounting & Tax","Nomor "+t+" sudah diverifikasi HCS dan sedang diproses Accounting & Tax."); } }
+    var row=r&&r[0], id=row&&row.id, who=ROLE_SHORT[S.role]; S.busy=false; if(row) sub.pengDb=(sub.pengDb||[]).concat([row]);
+    if(jenis==="PR"){ var pr=prDraft(sub,c); pr.no=no; pr.tgl=today(); pr.dbId=id; pr.by=HC_USER.npp; c.pr=pr; log("PR "+no+" dibuat "+who+" untuk "+t+".","ok"); }
+    if(jenis==="PO"){ c.po={no:no, vendorNo:"11000"+e.npp, vendor:e.nama.toUpperCase(), net:c.rab.jumlah, tgl:today(), prNo:c.pr.no, dbId:id}; log("PO "+no+" diterbitkan "+who+".","ok"); }
+    if(jenis==="GR"){ c.gr={matDoc:no+" - 1", gl:"6119020103", amount:c.rab.jumlah, posting:today(), poNo:c.po.no, dbId:id}; log("GR "+c.gr.matDoc+" diposting "+who+".","ok"); }
+    if(jenis==="PB"){ c.pb={no:no, tgl:today(), total:c.rab.jumlah, dbId:id, prNo:c.pr.no, prTgl:c.pr.tgl}; log("Permohonan Penggantian Biaya "+no+" dibuat "+who+" untuk "+t+".","ok"); }
+    if(jenis==="ND"){ c.nd={no:no, tgl:today(), total:c.rab.jumlah, dbId:id}; c.gh=null; c.stage=9;
+      sbApprove("ND",no,1,"group_head","Menunggu");
+      log("Nota Dinas "+no+" dibuat "+who+" dan menunggu approval Group Head.","info"); }
     if(c.stage!==st0 || sub.statusIdx!==si0) sbSetStage(sub,c,si0);
     render(); toTop();
-  }).catch(function(e2){ S.busy=false; S.hcErr=["Dokumen gagal disimpan: "+sbErr(e2)+"."]; render(); toTop(); });
+  }).catch(function(e2){ S.busy=false; S.hcErr=[DOC_NAME[jenis]+" gagal disimpan: "+sbErr(e2)+"."]; render(); toTop(); });
 }
 /* ================= Tiket PP di HCIS =================
    TPP masuk antrean HCIS yang sama (sub.kind="tpp", ticket = no_tpp) dan memakai 9 tahap yang sama.
@@ -775,7 +784,7 @@ function hariTgl(iso, jam){ if(!iso) return "-"; var d=new Date(iso+"T00:00:00")
 function sbLoadTppHc(old){
   return sb("tiket_pp?select="+TPP_HC_SELECT+"&order=diajukan_pada.desc,id.desc").then(function(rows){
     rows=rows||[]; var nos=[];
-    rows.forEach(function(r){ var d=one(r.rab_tpp); if(!d) return; nos.push(d.no_rab); (d.dokumen_pengadaan||[]).forEach(function(p){ if(p.jenis==="PR") nos.push(p.nomor); }); });
+    rows.forEach(function(r){ nos=nos.concat(apprNos(one(r.rab_tpp))); });
     return (nos.length?sb("approval?select=*&objek_no=in."+inList(nos)+"&order=urutan"):Promise.resolve([])).then(function(appr){
       return rows.map(function(r){ var s=tppSubFromRow(r, old[r.no_tpp]); s.apprDb=apprFor(appr,s); return s; });
     });
@@ -969,27 +978,21 @@ function tppStageCard(sub,c,e){
       '<div class="actions"><button class="btn" data-act="hcprev" data-k="rab" data-t="'+tk+'">Pratinjau RAB</button><button class="btn pri" data-act="hcrab" data-t="'+tk+'">Ajukan ke Dept Head HCIS</button></div></div>';
     return h;
   }
-  if(st===3){
-    return '<div class="card stack"><div class="row between"><span class="sec">Approval Dept Head HCIS</span><span class="chip warn">Menunggu</span></div>'+
-      '<div class="alert info"><div class="t">'+ic("eyeOpen",18)+' Hanya terlihat oleh HCIS</div><p>Karyawan tetap melihat status Tiket PP "Diproses".</p></div>'+
-      rows([["Nomor RAB",esc(c.rab.no)],["Biaya pulang",rp(c.rab.biayaPulang)],["Biaya pergi",rp(c.rab.biayaPergi)],["Jumlah",'<b>'+rp(c.rab.jumlah)+'</b>'],["Ket",twLabel(c.rab.tw,c.rab.th)],["Diajukan",esc(c.rab.tgl)]])+
-      '<div class="actions"><span class="sub small" style="margin-right:auto">Simulasi keputusan Dept Head HCIS:</span><button class="btn" data-act="hcdhno" data-t="'+tk+'">Kembalikan untuk revisi</button><button class="btn pri" data-act="hcdhok" data-t="'+tk+'">Setujui RAB</button></div></div>';
-  }
-  if(st===7){
+  if(st===8){
     var pb=c.pb;
-    h=hcErr()+'<div class="card stack"><span class="sec">Serahkan ke Accounting & Tax (ATA)</span>'+
+    h=hcErr()+'<div class="card stack"><span class="sec">Nota Dinas ke Accounting & Tax (ATA)</span><span class="sub small">PO dan GR sudah kembali dari PFA. Buat Permohonan Penggantian Biaya, lalu Nota Dinas (dimintakan approval Group Head).</span>'+
       '<b class="small">1. Permohonan Penggantian Biaya ≤ Rp 50.000.000</b>'+
       (pb?rows([["Nomor",esc(pb.no)],["Tanggal",esc(pb.tgl)],["Kepada","HCS Group Head"],["Dari","HCIS Dept Head"],["Jumlah",'<b>'+rp(pb.total)+'</b>']])+'<button class="link" style="align-self:flex-start;padding:0" data-act="hcdoc" data-k="pb" data-t="'+tk+'">Lihat Permohonan</button>':
         '<span class="sub small">Dibuat setelah GR, sebelum Nota Dinas ke ATA. Nama pekerjaan, nomor & tanggal PR, dan jumlah terisi otomatis.</span><div class="row"><button class="btn" data-act="hcprev" data-k="pb" data-t="'+tk+'">Pratinjau Permohonan</button><button class="btn pri" data-act="hcpb" data-t="'+tk+'">Buat Permohonan</button></div>')+
       '<hr style="border:0;border-top:1px solid var(--line,#e3e8ef);width:100%"><b class="small">2. Nota Dinas ke ATA</b>'+
       rows([["Kepada","Accounting and Tax Group Head"],["Hal","Permohonan Pembayaran"],["Jenis pekerjaan",esc(docJob(sub))],["Pelaksana",esc(e.nama)+" / "+esc(e.npp)],["Total",'<b>'+rp(c.rab.jumlah)+'</b>'],["Terbilang",esc(terbilang(c.rab.jumlah))],["Pembayaran",esc(docPay(sub))],["Purchase Request",esc(c.pr.no)]])+
-      '<div class="actions"><button class="btn" data-act="hcprev" data-k="nd" data-t="'+tk+'">Pratinjau Nota Dinas</button><button class="btn pri" data-act="hcata" data-t="'+tk+'"'+(pb?'':' disabled title="Buat Permohonan Penggantian Biaya dulu"')+'>Serahkan ke ATA</button></div></div>';
+      '<div class="actions"><button class="btn" data-act="hcprev" data-k="nd" data-t="'+tk+'">Pratinjau Nota Dinas</button><button class="btn pri" data-act="hcnd" data-t="'+tk+'"'+(pb?'':' disabled title="Buat Permohonan Penggantian Biaya dulu"')+'>Buat Nota Dinas</button></div></div>';
     return h;
   }
-  if(st===8){
+  if(st===DONE){
     return '<div class="card stack"><div class="okc" style="width:84px;height:84px">'+ic("check",44,2.5).replace('stroke="currentColor"','stroke="#fff"')+'</div><div class="center"><div class="big" style="font-size:20px">Diserahkan ke Accounting & Tax</div><p class="sub" style="margin:6px 0 0">'+(c.nd?'Nota dinas '+esc(c.nd.no)+' · '+esc(c.nd.tgl)+'. ':'')+'Status Tiket PP karyawan tetap Diproses sampai dibayar ATA.</p></div></div>';
   }
-  return null;   /* tahap 4–6 memakai kartu umum (PR, approval PR, PO & GR) */
+  return null;   /* tahap lain memakai kartu umum */
 }
 function hcTppBody(sub){
   var c=hcCase(sub.ticket), st=c.stage, t=sub.tp, kn=t.skema==="kantor", tk=esc(sub.ticket), e=subEmp(sub);
@@ -1005,7 +1008,7 @@ function hcTppBody(sub){
   return '<div class="card">'+hcStepper(st)+'</div><div class="hcgrid"><div class="stack">'+hcStageCard(sub,c,e)+'</div><div class="stack">'+
     '<div class="card stack" style="gap:8px"><span class="sec">Data Tiket PP</span>'+rows(data)+'</div>'+
     (kdocs.length?'<div class="card stack" style="gap:8px"><span class="sec">Dokumen Tiket PP</span>'+docList(sub,kdocs)+'</div>':'')+
-    '<div class="card stack" style="gap:8px"><span class="sec">Dokumen HCIS</span>'+(hdocs.some(function(d){ return sub.form.docs[d[0]]; })?docList(sub,hdocs):'')+genDocs(c,sub.ticket)+'</div></div></div>';
+    '<div class="card stack" style="gap:8px"><span class="sec">Dokumen proses</span>'+(hdocs.some(function(d){ return sub.form.docs[d[0]]; })?docList(sub,hdocs):'')+genDocs(c,sub.ticket)+'</div></div></div>';
 }
 /* Teks dokumen PR/PO/GR/ND menyesuaikan jenis pengajuan */
 function docJob(sub){ return sub.kind==="tpp"?"Penggantian Tiket Transportasi Fasilitas Pulang dan Pergi Karyawan Penugasan":"Perjalanan Dinas Mutasi Pindah Karyawan"; }
@@ -1094,7 +1097,8 @@ var SKS = [
 ];
 var SK = SKS[0];
 var STORIES = ["Trigger notifikasi","Akses fitur SPPD Mutasi","Pengisian form kelengkapan","Unggah dokumen persyaratan","Ketentuan sistem (validasi)","Review form","Submit & nomor pelacakan","Riwayat & status pengajuan"];
-var STATUS_FLOW = ["Diajukan","Verifikasi HCS","Proses Accounting & Tax","Selesai"];
+var STATUS_FLOW = ["Diajukan","Verifikasi HCS","Proses Pengadaan","Proses Accounting & Tax","Selesai"];
+var STATUS_CLS = ["","warn","warn","warn","ok"];
 var STATUS_ALL = ["Belum diisi","Draft"].concat(STATUS_FLOW);
 var DOCS = [
   {k:"sk", label:"SK Mutasi", req:true, auto:true},               /* dari sk_mutasi.file_sk */
@@ -1144,9 +1148,9 @@ function attachSysDocs(f){
 function seedSubs(npp){
   if(npp && npp!=="10234") return [];
   return [
-    {ticket:"SPPD-MTS-2023-00087", npp:"10234", created:"14 Mar 2023, 10.12", statusIdx:3, sk:"SK-MUT/0112/DIR/III/2023", history:["14 Mar 2023","16 Mar 2023","20 Mar 2023","27 Mar 2023"],
+    {ticket:"SPPD-MTS-2023-00087", npp:"10234", created:"14 Mar 2023, 10.12", statusIdx:4, sk:"SK-MUT/0112/DIR/III/2023", history:["14 Mar 2023","16 Mar 2023","18 Mar 2023","20 Mar 2023","27 Mar 2023"],
       form:{asal:"bdg", tujuan:"jkt", bawa:"ya", anggota:[clone(KK_DEFAULT[0]),clone(KK_DEFAULT[1])], bantuanSekolah:false}},
-    {ticket:"SPPD-MTS-2021-00031", npp:"10234", created:"10 Jun 2021, 09.40", statusIdx:3, sk:"SK-MUT/0088/DIR/VI/2021", history:["10 Jun 2021","11 Jun 2021","15 Jun 2021","18 Jun 2021"],
+    {ticket:"SPPD-MTS-2021-00031", npp:"10234", created:"10 Jun 2021, 09.40", statusIdx:4, sk:"SK-MUT/0088/DIR/VI/2021", history:["10 Jun 2021","11 Jun 2021","14 Jun 2021","15 Jun 2021","18 Jun 2021"],
       form:{asal:"sby", tujuan:"bdg", bawa:"tidak", anggota:[], bantuanSekolah:false}}
   ];
 }
@@ -1207,7 +1211,7 @@ function docLabel(k){ var d=DOCS.filter(function(x){return x.k===k;})[0]; return
 /* status per baris SK */
 function rowStatus(sk){
   var sub=subFor(sk.no);
-  if(sub) return {label:STATUS_FLOW[sub.statusIdx], cls:["","warn","warn","ok"][sub.statusIdx]};
+  if(sub) return {label:STATUS_FLOW[sub.statusIdx], cls:STATUS_CLS[sub.statusIdx]};
   if(sk.current){
     if(S.hasDraft) return {label:"Draft", cls:"warn"};
   }
@@ -1381,7 +1385,7 @@ function submitDone(row, snap){
   if(snap.bawa==="tidak"){ var dl=addDays(isoToday(),7); addNotif(EMP.npp, "tpp", "Ajukan Tiket PP paling lambat "+fmtDate(dl), "Anda tidak membawa keluarga. Batas pengajuan Tiket Pulang Pergi 7 hari setelah SPPD Mutasi diajukan.", t); log("Membuka hak Tiket PP. Batas pengajuan pertama "+fmtDate(dl)+".","info"); }
   S.lastTicket=t; S.hasDraft=false; S.draftAt=null; S.redirected=false; S.form=emptyForm(); S.step=1;
   log("Menerima pengajuan dan menerbitkan nomor pelacakan "+t+".","ok");
-  log("Meneruskan pengajuan ke antrian verifikasi HCS (HCIS & Office Administration).","info");
+  log("Meneruskan pengajuan ke antrian verifikasi HCS (HCIS).","info");
   addNotif(EMP.npp, "submitted", "Pengajuan SPPD Mutasi diterima", "Nomor pelacakan "+t+". Status: Diajukan.", t);
   persist(); S.hist=[{screen:"home"},{screen:"travel"},{screen:"sppd"}]; go("success", null, true);
 }
@@ -1441,14 +1445,17 @@ function hdr(title,crumb){ return '<div class="hdr"><button class="bk" data-act=
 function logo(cls){ var n=cls==="sm"?12:14, r=cls==="sm"?-11:-46, rays=''; for(var i=0;i<n;i++){ rays+='<i style="transform:rotate('+(i*(300/n)-60)+'deg) translateY('+r+'px)"></i>'; } return '<span class="logo '+cls+'" aria-hidden="true">'+rays+'</span>'; }
 function rows(list){ return '<div class="rows">'+list.map(function(r){ return '<div class="r"><span>'+esc(r[0])+'</span><span>'+r[1]+'</span></div>'; }).join("")+'</div>'; }
 function chip(st){ return '<span class="chip '+st.cls+'">'+esc(st.label)+'</span>'; }
-function chipFor(i){ return chip({label:STATUS_FLOW[i], cls:["","warn","warn","ok"][i]}); }
+function chipFor(i){ return chip({label:STATUS_FLOW[i], cls:STATUS_CLS[i]}); }
 var CRUMB_SPPD="Travel Management / SPPD Mutasi";
 
+/* Role di halaman login. Karyawan & staf memakai NPP + password demo yang sama. */
+var LOGIN_ROLES = [["karyawan","Karyawan"],["hcis","HCIS"],["oad","OAD (Office Administration)"],["pfa","PFA (Procurement & Fixed Asset)"]];
+var LOGIN_NPP = {hcis:"20117", oad:"30045", pfa:"50021"};
 function vLogin(){
-  var r=S.loginRole||"karyawan", def=r==="hcis"?HC_USER.npp:EMP.npp;
+  var r=S.loginRole||"karyawan", def=r==="karyawan"?EMP.npp:LOGIN_NPP[r];
   return '<div class="loginw"><div class="hero"><div class="disc">'+logo("lg")+'</div><h2>JM-Click</h2></div>'+
   '<div class="lform" data-form="login">'+
-  '<div class="seg"><button data-act="lrole" data-v="karyawan" class="'+(r==="karyawan"?'on':'')+'">Karyawan</button><button data-act="lrole" data-v="hcis" class="'+(r==="hcis"?'on':'')+'">HCIS</button></div>'+
+  '<div class="seg roles">'+LOGIN_ROLES.map(function(x){ return '<button data-act="lrole" data-v="'+x[0]+'" class="'+(r===x[0]?'on':'')+'">'+x[1]+'</button>'; }).join("")+'</div>'+
   '<label class="f" for="npp">NPP<input id="npp" type="text" inputmode="numeric" maxlength="5" value="'+esc(S.loginErr?S.loginVal:def)+'" autocomplete="off" placeholder="5 digit NPP"></label>'+
   (S.loginErr?'<span class="ferr" role="alert">'+esc(S.loginErr)+'</span>':'')+
   '<div class="f"><label for="pw" style="font-size:13px;font-weight:600">Password</label><div class="inwrap pw"><input id="pw" type="password" value="contoh123" placeholder="Password"><button type="button" class="eyebtn" data-act="pwtoggle" aria-label="Tampilkan password" aria-pressed="false">'+ic("eye",20)+'</button></div></div>'+
@@ -1532,7 +1539,7 @@ function vPanduan(){
       '<li><b>Unggah dokumen</b><span>SK Mutasi, Kartu Keluarga terupdate, dan foto rekening payroll.</span></li>'+
       '<li><b>Pilih keluarga yang dibawa</b><span>Ya: data keluarga dibaca otomatis dari KK. Tidak: lanjut submit, lalu ajukan Tiket PP maks. 7 hari.</span></li>'+
       '<li><b>Review dan submit</b><span>Periksa semua data dan dokumen, lalu submit untuk mendapat nomor pelacakan.</span></li>'+
-      '<li><b>Lacak status</b><span>Pantau status di tabel riwayat: Diajukan › Verifikasi HCS › Proses Accounting & Tax › Selesai.</span></li></ol></div>';
+      '<li><b>Lacak status</b><span>Pantau status di tabel riwayat: Diajukan › Verifikasi HCS › Proses Pengadaan › Proses Accounting & Tax › Selesai.</span></li></ol></div>';
     h+='<div class="card stack"><span class="sec">Persyaratan dokumen</span><div class="tblw"><table class="ftable"><thead><tr><th>Dokumen</th><th>Wajib</th><th>Format</th></tr></thead><tbody>'+
       '<tr><td class="n">SK Mutasi</td><td>Otomatis dari Data Karyawan</td><td>Tidak perlu diunggah</td></tr>'+
       '<tr><td class="n">Kartu Keluarga terupdate</td><td>Otomatis dari Data Karyawan</td><td>Tidak perlu diunggah</td></tr>'+
@@ -1722,10 +1729,10 @@ function vDetail(){
   h+='<div class="g2"><div class="stack"><div class="sec">Tahapan</div><div class="card"><ol class="tl">';
   STATUS_FLOW.forEach(function(n,i){
     var cls=i<=s.statusIdx?'done':(i===s.statusIdx+1?'now':''), sub=i<=s.statusIdx?(s.history[i]||''):(i===s.statusIdx+1?'Sedang menunggu':'Belum dimulai');
-    var who=["Karyawan","HCS (HCIS & Office Administration)","Accounting & Tax","Sistem"][i];
+    var who=["Karyawan","HCS (HCIS)","Office Administration & Procurement (OAD, PFA)","Accounting & Tax","Sistem"][i];
     h+='<li class="'+cls+'"><span class="dot">'+(i<=s.statusIdx?'✓':'')+'</span><div><b>'+n+'</b><small>'+who+' · '+esc(sub)+'</small></div></li>';
   });
-  h+='</ol></div>'+(s.statusIdx<3?'<span class="sub small">Tahap HCS dan Accounting & Tax belum disimulasikan di prototipe ini.</span>':'')+'</div>';
+  h+='</ol></div>'+(s.statusIdx===3?'<span class="sub small">Tahap Accounting & Tax belum disimulasikan di prototipe ini.</span>':'')+'</div>';
   h+='<div class="stack"><div class="sec">Data Mutasi</div><div class="card">'+rows(sk?skRows(sk):[["Nomor SK",esc(s.sk)]])+'</div></div></div>';
   h+='<div class="sec">Keluarga</div><div class="card">'+famTable(s.form,["Bantuan biaya pindah sekolah",s.form.bantuanSekolah?'Diajukan':'Tidak diajukan'])+'</div>';
   return h;
@@ -2082,7 +2089,11 @@ function tppDone(row,f){
 }
 /* ================= HCIS (Human Capital Services) ================= */
 var HC_USER = {nama:"Dewi Lestari", npp:"20117", jabatan:"Staf HCIS"};
-var HC_STAGES = ["Diterima","Cek kelengkapan","Susun RAB","Approval Dept Head HCIS","Buat PR","Approval OAD & Group Head","Buat PO & GR","Serahkan ke ATA","Diserahkan ke ATA"];
+/* Alur (SPPD & Tiket PP): HCIS 0–3 → OAD 4–5 → PFA 6–7 → OAD 8–9 → selesai (diserahkan ke ATA).
+   Tombol "Kirim RAB ke OAD", "Kirim ke PFA", "Kirim ke OAD", "Kirim ke ATA" menutup tahap 3, 5, 7, 9. */
+var HC_STAGES = ["Diterima","Cek kelengkapan","Susun RAB","Approval Dept Head HCIS","Terima RAB","Buat PR","Terima PR","Buat PO & GR","Buat Nota Dinas","Approval Group Head","Diserahkan ke ATA"];
+var STAGE_ROLE = ["hcis","hcis","hcis","hcis","oad","oad","pfa","pfa","oad","oad","ata"];
+var DONE = 10;
 /* Tabel hak & kebutuhan (dari file Dummy Data Hak & Kebutuhan Karyawan) */
 var LV_KEYS = ["1/2/3","4","5","6/7","8/9"];
 /* Tabel hak & kebutuhan: diisi dari tabel tarif_* di Supabase saat HCIS login (sbLoadTarif) */
@@ -2134,7 +2145,7 @@ function hcCase(t){
   var sub=subBy(t), c=S.hc[t];
   if(c && sub && sub.id!=null && c.id!==sub.id){ delete S.hc[t]; c=null; }
   if(!c){
-    c=S.hc[t]={id:sub?sub.id:null, stage:sub?hcStage(sub):0, check:{}, notes:{}, rabIn:{}, rab:null, dh:null, pr:null, prapp:{oad:null, gh:null}, po:null, gr:null, nd:null, dhNote:""};
+    c=S.hc[t]={id:sub?sub.id:null, stage:sub?hcStage(sub):0, check:{}, notes:{}, rabIn:{}, rab:null, dh:null, pr:null, po:null, gr:null, pb:null, nd:null, gh:null, dhNote:""};
     if(sub) hcFill(sub,c);
   }
   return c;
@@ -2142,23 +2153,25 @@ function hcCase(t){
 function hcStage(sub){
   var c=S.hc[sub.ticket]; if(c && (sub.id==null || c.id===sub.id)) return c.stage;
   if(sub.tahap!=null) return sub.tahap;
-  return sub.statusIdx>=2?8:0;
+  return sub.statusIdx>=3?DONE:0;
 }
 /* Tahap dari database lebih maju daripada data lokal (mis. diproses di laptop lain):
    lengkapi dokumen yang belum ada di browser ini supaya halaman tetap bisa dibuka. */
 function hcFill(sub,c){
   hcFromDb(sub,c);
-  var st=c.stage;
+  var st=c.stage, e=subEmp(sub);
   if(st>=3 && !c.rab && sub.kind==="tpp"){ c.rab=tppRabCalc(sub); c.rab.no="RAB-TPP-"+new Date().getFullYear()+"-"+String(nextNo("rab")).padStart(4,"0"); c.rab.tgl=today(); }
   if(st>=3 && !c.rab){ var r=rabCalc(sub,c.rabIn); r.no="RAB-HCIS-"+new Date().getFullYear()+"-"+String(nextNo("rab")).padStart(4,"0"); r.tgl=today(); c.rab=r; }
   if(st>=4 && !c.dh) c.dh=today();
-  if(st>=5 && !c.pr){ var pr=prDraft(sub,c); pr.no=String(nextNo("pr")); pr.tgl=today(); c.pr=pr; }
-  if(st>=6){ if(!c.prapp.oad) c.prapp.oad=today(); if(!c.prapp.gh) c.prapp.gh=today(); }
-  if(st>=7){ var e=subEmp(sub);
+  if(st>=6 && !c.pr){ var pr=prDraft(sub,c); pr.no=String(nextNo("pr")); pr.tgl=today(); c.pr=pr; }
+  if(st>=8){
     if(!c.po) c.po={no:String(nextNo("po")), vendorNo:"11000"+e.npp, vendor:String(e.nama||"").toUpperCase(), net:c.rab.jumlah, tgl:today(), prNo:c.pr.no};
     if(!c.gr) c.gr={matDoc:String(nextNo("gr"))+" - 1", gl:"6119020103", amount:c.rab.jumlah, posting:today(), poNo:c.po.no}; }
+  if(st>=9 && sub.kind==="tpp" && !c.pb) c.pb={no:"EB3.HM.02."+nextNo("pb"), tgl:today(), total:c.rab.jumlah, prNo:c.pr.no, prTgl:c.pr.tgl};
+  if(st>=9 && !c.nd) c.nd={no:"EB.KU06."+nextNo("nd"), tgl:today(), total:c.rab.jumlah};
+  if(st>=DONE && !c.gh) c.gh=today();
 }
-function hcChip(st){ var c=st===8?"ok":(st===0?"bad":(st===3||st===5?"warn":"")); return '<span class="chip '+c+'">'+esc(HC_STAGES[st])+'</span>'; }
+function hcChip(st){ var c=st===DONE?"ok":(st===0?"bad":(st===3||st===9?"warn":"")); return '<span class="chip '+c+'">'+esc(HC_STAGES[st])+(st>0&&st<DONE&&STAGE_ROLE[st]!=="hcis"?' · '+ROLE_SHORT[STAGE_ROLE[st]]:'')+'</span>'; }
 function famCount(sub){ return sub.form.bawa==="ya"?sub.form.anggota.filter(function(m){return !m.rejected;}).length:0; }
 function rabCalc(sub, inp){
   var e=subEmp(sub), lv=inp.level||e.level, k=lvKey(lv), orang=1+famCount(sub), hari=+(inp.hari||5);
@@ -2182,18 +2195,32 @@ function hcNotifyEmp(sub, title, body){ addNotif(sub.npp||EMP.npp, "submitted", 
 function subBy(t){ return S.subs.filter(function(s){return s.ticket===t;})[0]||null; }
 
 /* ---------- HCIS views ---------- */
+var ROLE_SHORT = {hcis:"HCIS", oad:"OAD", pfa:"PFA", ata:"ATA"};
+var ROLE_FULL = {hcis:"HCIS", oad:"Office Administration (OAD)", pfa:"PFA (Procurement & Fixed Asset)", ata:"Accounting & Tax (ATA)"};
+function isStaff(){ return S.role==="hcis" || S.role==="oad" || S.role==="pfa"; }
 function hcTopbar(){
-  return '<header class="topbar"><div class="brandm">'+logo("sm")+'JM-Click <span class="chip" style="margin-left:6px">HCIS</span></div><div class="sp"></div>'+
+  var u=unread();
+  return '<header class="topbar"><div class="brandm">'+logo("sm")+'JM-Click <span class="chip" style="margin-left:6px">'+esc(S.role==="pfa"?ROLE_FULL.pfa:ROLE_SHORT[S.role])+'</span></div><div class="sp"></div>'+
+    '<button class="bell" data-act="hcbell" aria-label="Notifikasi, '+u+' belum dibaca">'+ic("bell",22)+(u?'<span class="dot">'+u+'</span>':'')+'</button>'+
     '<div class="prof"><div class="ava">'+ic("user",20)+'</div><div><b>'+esc(HC_USER.nama)+'</b><span class="sub small">'+esc(HC_USER.jabatan)+' · NPP '+esc(HC_USER.npp)+'</span></div></div><button class="btn sm" data-act="logout" style="margin-left:12px">Keluar</button></header>';
 }
 function hcSide(){
-  var sc=S.screen;
+  var sc=S.screen, r=S.role;
   function b(act,icn,label,on,extra){ return '<button'+(act?' data-act="'+act+'"':' disabled')+' class="'+(on?'on':'')+'">'+ic(icn,18)+label+(extra||'')+'</button>'; }
-  var baru=S.subs.filter(function(s){return hcStage(s)===0;}).length;
-  return '<nav class="side" aria-label="Menu HCIS"><span class="lab">HCIS</span>'+
-    b("hchome","list","Antrian SPPD Mutasi",sc==="hchome"||sc==="hccase",baru?'<span class="nd"></span>':'')+
-    b("hchak","scale","Tabel Hak & Kebutuhan",sc==="hchak")+
+  var wait=S.subs.filter(function(s){ return s.id!=null && myWait(s); }).length;
+  return '<nav class="side" aria-label="Menu '+ROLE_SHORT[r]+'"><span class="lab">'+ROLE_SHORT[r]+'</span>'+
+    b("hchome","list",r==="hcis"?"Antrian SPPD Mutasi":"Antrian "+ROLE_SHORT[r],sc==="hchome"||sc==="hccase",wait?'<span class="nd"></span>':'')+
+    (r==="hcis"?b("hchak","scale","Tabel Hak & Kebutuhan",sc==="hchak"):'')+
+    b("hcbell","bell","Notifikasi",sc==="hcnotif",unread()?'<span class="nd"></span>':'')+
     '<span class="lab">Akun</span>'+b("logout","user","Keluar",false)+'</nav>';
+}
+function vHcNotif(){
+  var h=hdr("Notifikasi",ROLE_SHORT[S.role]+" / Notifikasi");
+  if(!S.notifs.length) h+='<p class="sub">Belum ada notifikasi.</p>';
+  S.notifs.forEach(function(n){
+    h+='<button class="li'+(n.read?'':' unread')+'" data-act="hcnotif" data-id="'+n.id+'"><span class="ic">'+ic("mail",18)+'</span><span class="grow"><b>'+esc(n.title)+'</b><span class="sub">'+esc(n.body)+'</span><span class="meta">'+ic("clock",12)+' '+esc(n.time)+(n.read?'':' <span class="chip">Baru</span>')+'</span></span></button>';
+  });
+  return h;
 }
 /* ---------- Antrean per karyawan: satu baris berisi SPPD Mutasi + semua Tiket PP-nya ---------- */
 function empGroups(){
@@ -2206,50 +2233,64 @@ function empGroups(){
 }
 function grpItems(g){ return g.sppds.concat(g.tpps); }
 function grpBy(npp){ return empGroups().filter(function(g){ return g.npp===npp; })[0]||null; }
-function grpActive(g){ return grpItems(g).filter(function(s){ return hcStage(s)<8; }); }
+function grpActive(g){ return grpItems(g).filter(function(s){ return hcStage(s)<DONE; }); }
 function qItem(s){
   var tp=s.kind==="tpp";
   return '<div class="qi"><span class="mono" style="font-size:11.5px;font-weight:700">'+esc(s.ticket)+'</span>'+(tp?'<span class="sub" style="font-size:11px">'+twLabel(s.tp.tw,s.tp.th)+' · '+(s.tp.skema==="kantor"?"Dipesankan kantor":"Reimburse")+'</span>':'')+hcChip(hcStage(s))+'</div>';
 }
+function myWait(s){ var st=hcStage(s); return st<DONE && STAGE_ROLE[st]===S.role; }
+function seenBy(s){ return hcStage(s)>=STAGE_ROLE.indexOf(S.role); }   /* berkas sudah pernah sampai ke role ini */
+var Q_KPI = {
+  hcis:[["Baru masuk",[0]],["Cek kelengkapan",[1]],["RAB & approval Dept Head",[2,3]],["Di OAD",[4,5,8,9]],["Di PFA",[6,7]],["Diserahkan ke ATA",[10]]],
+  oad:[["Terima RAB",[4]],["Buat PR",[5]],["Di PFA",[6,7]],["Buat Nota Dinas",[8]],["Approval Group Head",[9]],["Diserahkan ke ATA",[10]]],
+  pfa:[["Terima PR",[6]],["Buat PO & GR",[7]],["Kembali di OAD",[8,9]],["Diserahkan ke ATA",[10]]]};
+var Q_HEAD = {
+  hcis:["Antrian SPPD Mutasi","Human Capital Services · SPPD Mutasi dan Tiket PP dikelompokkan per karyawan, dari pengajuan sampai diserahkan ke Accounting & Tax (ATA)"],
+  oad:["Antrian Office Administration (OAD)","Terima RAB dari HCIS dan buat PR untuk PFA; setelah PO & GR kembali, buat Nota Dinas, minta approval Group Head, lalu kirim ke ATA"],
+  pfa:["Antrian PFA (Procurement & Fixed Asset)","Terima PR dari OAD, buat Purchase Order & Goods Receipt, lalu kirim kembali ke OAD"]};
 function vHcHome(){
-  var counts=[0,0,0,0,0,0,0,0,0]; S.subs.forEach(function(s){ if(s.id!=null) counts[hcStage(s)]++; });
-  var groups=[["Baru masuk",[0]],["Cek kelengkapan",[1]],["RAB & approval Dept Head",[2,3]],["PR & approval",[4,5]],["PO, GR, serah ATA",[6,7]],["Diserahkan ke ATA",[8]]];
-  var h='<div><h2 style="font-size:24px;color:var(--primary)">Antrian SPPD Mutasi</h2><span class="sub">Human Capital Services · SPPD Mutasi dan Tiket PP dikelompokkan per karyawan, dari pengajuan sampai diserahkan ke Accounting & Tax (ATA)</span></div>';
-  h+='<div class="g6">'+groups.map(function(g){ var n=g[1].reduce(function(a,i){return a+counts[i];},0); return '<div class="card"><div class="sub small">'+g[0]+'</div><div class="v" style="font-size:22px;font-weight:800;color:var(--primary);margin-top:4px">'+n+'</div></div>'; }).join("")+'</div>';
-  var f=S.hcFlt||"aktif", q=(S.hcQ||"").toLowerCase();
+  var r=S.role, counts=[0,0,0,0,0,0,0,0,0,0,0]; S.subs.forEach(function(s){ if(s.id!=null) counts[hcStage(s)]++; });
+  var h='<div><h2 style="font-size:24px;color:var(--primary)">'+Q_HEAD[r][0]+'</h2><span class="sub">'+Q_HEAD[r][1]+'</span></div>';
+  h+='<div class="g6">'+Q_KPI[r].map(function(g){ var n=g[1].reduce(function(a,i){return a+counts[i];},0); return '<div class="card"><div class="sub small">'+g[0]+'</div><div class="v" style="font-size:22px;font-weight:800;color:var(--primary);margin-top:4px">'+n+'</div></div>'; }).join("")+'</div>';
+  var hc=r==="hcis", opts=hc?[["aktif","Sedang diproses"],["selesai","Sudah diserahkan ke ATA"],["semua","Semua"]]:[["tunggu","Menunggu "+ROLE_SHORT[r]],["riwayat","Sudah dikerjakan "+ROLE_SHORT[r]],["semua","Semua"]];
+  var f=opts.some(function(o){ return o[0]===S.hcFlt; })?S.hcFlt:opts[0][0], q=(S.hcQ||"").toLowerCase();
   var list=empGroups().filter(function(g){
-    var act=grpActive(g).length>0;
-    if(f==="aktif" && !act) return false; if(f==="selesai" && act) return false;
-    if(q){ var hay=[g.emp.nama,g.npp,g.emp.unit||""].concat(grpItems(g).map(function(s){ return s.ticket; })).join(" ").toLowerCase(); if(hay.indexOf(q)<0) return false; }
+    var it=grpItems(g), wait=it.some(myWait);
+    if(hc){ var act=grpActive(g).length>0; if(f==="aktif" && !act) return false; if(f==="selesai" && act) return false; }
+    else { if(!it.some(seenBy)) return false; if(f==="tunggu" && !wait) return false; if(f==="riwayat" && wait) return false; }
+    if(q){ var hay=[g.emp.nama,g.npp,g.emp.unit||""].concat(it.map(function(s){ return s.ticket; })).join(" ").toLowerCase(); if(hay.indexOf(q)<0) return false; }
     return true; });
   function minSt(g){ var a=grpActive(g).map(hcStage); return a.length?Math.min.apply(null,a):99; }
   function lastIso(g){ return grpItems(g).reduce(function(m,s){ return s.diajukanISO&&s.diajukanISO>m?s.diajukanISO:m; },""); }
-  list.sort(function(a,b){ return minSt(a)-minSt(b) || String(a.emp.nama).localeCompare(String(b.emp.nama)); });
-  h+='<div class="card stack"><div class="fbar" style="grid-template-columns:minmax(0,1fr) 200px"><div class="inwrap left">'+ic("search",18)+'<input id="hcq" type="text" value="'+esc(S.hcQ||"")+'" placeholder="Cari nama, NPP, unit, atau nomor pengajuan"></div><select id="hcflt"><option value="aktif"'+(f==="aktif"?' selected':'')+'>Sedang diproses</option><option value="selesai"'+(f==="selesai"?' selected':'')+'>Sudah diserahkan ke ATA</option><option value="semua"'+(f==="semua"?' selected':'')+'>Semua</option></select></div>';
+  list.sort(function(a,b){ return (grpItems(b).some(myWait)?1:0)-(grpItems(a).some(myWait)?1:0) || minSt(a)-minSt(b) || String(a.emp.nama).localeCompare(String(b.emp.nama)); });
+  h+='<div class="card stack"><div class="fbar" style="grid-template-columns:minmax(0,1fr) 220px"><div class="inwrap left">'+ic("search",18)+'<input id="hcq" type="text" value="'+esc(S.hcQ||"")+'" placeholder="Cari nama, NPP, unit, atau nomor pengajuan"></div><select id="hcflt">'+opts.map(function(o){ return '<option value="'+o[0]+'"'+(f===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join("")+'</select></div>';
   h+='<div class="tblw"><table class="dtable" style="min-width:0"><thead><tr><th>Karyawan</th><th>SPPD Mutasi</th><th>Tiket PP</th><th>Terakhir diajukan</th><th style="width:104px">Aksi</th></tr></thead><tbody>';
   if(!list.length) h+='<tr><td colspan="5" class="empty">Tidak ada karyawan di filter ini.</td></tr>';
   list.forEach(function(g){
-    var e=g.emp, act=grpActive(g), baru=act.some(function(s){ return hcStage(s)===0; });
+    var e=g.emp, it=grpItems(g), wait=it.some(myWait), act=grpActive(g), baru=hc&&act.some(function(s){ return hcStage(s)===0; });
     var noTpp=g.sppds.some(function(s){ return s.form.bawa==="ya"; })?'Tidak berhak (membawa keluarga)':'Belum ada pengajuan';
+    var lab=hc?(baru?'Proses':(act.length?'Lanjutkan':'Lihat')):(wait?'Proses':'Lihat');
     h+='<tr><td><b>'+esc(e.nama)+'</b><span class="sub small" style="display:block">NPP '+esc(e.npp)+' · '+esc(e.unit||"-")+'</span></td>'+
       '<td>'+(g.sppds.length?g.sppds.map(qItem).join(""):'<span class="sub small">-</span>')+'</td>'+
       '<td>'+(g.tpps.length?g.tpps.map(qItem).join(""):'<span class="sub small">'+noTpp+'</span>')+'</td>'+
       '<td>'+esc(shortDate(lastIso(g)))+'</td>'+
-      '<td><button class="btn sm'+(act.length?' pri':'')+'" data-act="hcopen" data-npp="'+esc(g.npp)+'">'+(baru?'Proses':(act.length?'Lanjutkan':'Lihat'))+'</button></td></tr>'; });
+      '<td><button class="btn sm'+((hc?act.length:wait)?' pri':'')+'" data-act="hcopen" data-npp="'+esc(g.npp)+'">'+lab+'</button></td></tr>'; });
   return h+'</tbody></table></div></div>';
 }
 function hcStepper(st){
-  return '<div class="hcsteps">'+HC_STAGES.slice(1).map(function(n,i){ var k=i+1; return '<div class="hs'+(k===st?' on':'')+(k<st||st===8?' done':'')+'"><i>'+(k<st||st===8?'✓':k)+'</i><span>'+n+'</span></div>'; }).join("")+'</div>';
+  return '<div class="hcsteps">'+HC_STAGES.slice(1).map(function(n,i){ var k=i+1, r=STAGE_ROLE[k], done=k<st||st===DONE;
+    return '<div class="hs'+(k===st?' on':'')+(done?' done':'')+'"><i>'+(done?'✓':k)+'</i><span>'+n+'</span><em class="lane '+r+'">'+ROLE_SHORT[r]+'</em></div>'; }).join("")+'</div>';
 }
 function docBtns(sub){
   var h='<div class="stack" style="gap:6px">';
   DOCS.forEach(function(d){ if(sub.form.docs && sub.form.docs[d.k]) h+='<div class="row between"><span class="small">'+esc(d.label)+(d.auto?' <span class="sub" style="font-size:11px">· Data Karyawan</span>':'')+'</span><button class="link" style="padding:0;font-size:12px" data-act="hcfile" data-t="'+esc(sub.ticket)+'" data-k="'+d.k+'">Lihat</button></div>'; });
   return h+'</div>';
 }
+/* Dokumen proses (RAB, PR, PO, GR, PB, Nota Dinas) + siapa yang membuat */
 function genDocs(c, t){
-  var items=[["rab","RAB",c.rab&&c.rab.no],["pr","Purchase Requisition",c.pr&&c.pr.no],["po","Purchase Order",c.po&&c.po.no],["gr","Goods Receipt",c.gr&&c.gr.matDoc],["pb","Permohonan Penggantian Biaya",c.pb&&c.pb.no],["nd","Nota Dinas ke ATA",c.nd&&c.nd.no]].filter(function(x){return x[2];});
+  var items=[["rab","RAB",c.rab&&c.rab.no,"HCIS"],["pr","Purchase Requisition",c.pr&&c.pr.no,"OAD"],["po","Purchase Order",c.po&&c.po.no,"PFA"],["gr","Goods Receipt",c.gr&&c.gr.matDoc,"PFA"],["pb","Permohonan Penggantian Biaya",c.pb&&c.pb.no,"OAD"],["nd","Nota Dinas ke ATA",c.nd&&c.nd.no,"OAD"]].filter(function(x){return x[2];});
   if(!items.length) return '<span class="sub small">Belum ada dokumen yang dibuat.</span>';
-  return '<div class="stack" style="gap:6px">'+items.map(function(x){ return '<div class="row between"><span class="small"><b>'+x[1]+'</b> · '+esc(x[2])+'</span><button class="link" style="padding:0;font-size:12px" data-act="hcdoc" data-t="'+esc(t)+'" data-k="'+x[0]+'">Lihat</button></div>'; }).join("")+'</div>';
+  return '<div class="stack" style="gap:6px">'+items.map(function(x){ return '<div class="row between"><span class="small"><b>'+x[1]+'</b> · '+esc(x[2])+' <span class="sub" style="font-size:11px">· '+x[3]+'</span></span><button class="link" style="padding:0;font-size:12px" data-act="hcdoc" data-t="'+esc(t)+'" data-k="'+x[0]+'">Lihat</button></div>'; }).join("")+'</div>';
 }
 function docList(sub,list){
   var tk=esc(sub.ticket), have=list.filter(function(d){ return sub.form.docs&&sub.form.docs[d[0]]; });
@@ -2257,27 +2298,28 @@ function docList(sub,list){
   return '<div class="stack" style="gap:6px">'+have.map(function(d){ return '<div class="row between"><span class="small">'+esc(d[1])+(d[2]?' <span class="sub" style="font-size:11px">· '+d[2]+'</span>':'')+'</span><button class="link" style="padding:0;font-size:12px" data-act="hcfile" data-t="'+tk+'" data-k="'+d[0]+'">Lihat</button></div>'; }).join("")+'</div>';
 }
 /* Buka detail karyawan: tab & pengajuan yang paling perlu diproses dipilih otomatis */
-function hcOpenEmp(npp){
+function hcOpenEmp(npp, ticket){
   var g=grpBy(npp); S.hcOpen=npp; S.hcErr=[]; S.hcSel=null; S.hcTab="sppd";
-  if(g){ var a=grpActive(g).sort(function(x,y){ return hcStage(x)-hcStage(y); })[0];
+  if(g){ var it=grpItems(g), by=function(x,y){ return hcStage(x)-hcStage(y); };
+    var a=(ticket&&it.filter(function(s){ return s.ticket===ticket; })[0])||it.filter(myWait).sort(by)[0]||grpActive(g).sort(by)[0];
     if(a){ S.hcTab=a.kind==="tpp"?"tpp":"sppd"; S.hcSel=a.ticket; } }
   go("hccase");
 }
 function hcCur(g){ var list=S.hcTab==="tpp"?g.tpps:g.sppds; return list.filter(function(s){ return s.ticket===S.hcSel; })[0]||list[0]||null; }
 function hcSppdBody(sub){
   var e=subEmp(sub), c=hcCase(sub.ticket), st=c.stage;
-  if(sub.statusIdx>=3 && st<8){ c.stage=st=8; }
+  if(sub.statusIdx>=4 && st<DONE){ c.stage=st=DONE; }
   var own=[["skolAsal","Surat keterangan pindah dari sekolah asal"],["skolBaru","Surat keterangan pendaftaran sekolah baru"]];
   return '<div class="card">'+hcStepper(st)+'</div><div class="hcgrid"><div class="stack">'+hcStageCard(sub,c,e)+'</div><div class="stack">'+
     '<div class="card stack" style="gap:8px"><span class="sec">Data pengajuan</span>'+rows([["Nomor",'<span style="font-size:12px">'+esc(sub.ticket)+'</span>'],["Keluarga",sub.form.bawa==="ya"?famCount(sub)+" orang ikut":"Tidak dibawa"],["Bantuan sekolah",sub.form.bantuanSekolah?"Diajukan":"Tidak"],["Diajukan",esc(sub.created)]])+'</div>'+
     (sub.form.bawa==="ya"&&sub.form.anggota.length?'<div class="card stack" style="gap:6px"><span class="sec">Keluarga (dari KK)</span>'+sub.form.anggota.map(function(m){ return '<div class="row between small"><span>'+esc(m.hub)+' · '+esc(m.nama)+' ('+age(m.tgl)+' th)</span>'+(m.rejected?'<span class="chip bad">Ditolak</span>':'<span class="chip ok">Diproses</span>')+'</div>'; }).join("")+'</div>':'')+
     (sub.form.bantuanSekolah?'<div class="card stack" style="gap:8px"><span class="sec">Dokumen pengajuan</span>'+docList(sub,own)+'</div>':'')+
-    '<div class="card stack" style="gap:8px"><span class="sec">Dokumen HCIS</span>'+genDocs(c,sub.ticket)+'</div></div></div>';
+    '<div class="card stack" style="gap:8px"><span class="sec">Dokumen proses</span>'+genDocs(c,sub.ticket)+'</div></div></div>';
 }
 function vHcCase(){
   var g=grpBy(S.hcOpen); if(!g) return vHcHome();
   var e=g.emp, tab=S.hcTab==="tpp"?"tpp":"sppd", list=tab==="tpp"?g.tpps:g.sppds, sub=hcCur(g), base=g.sppds[0]||g.tpps[0], sp=g.sppds[0], tp0=g.tpps[0];
-  var h=hdr(e.nama+" · NPP "+e.npp,"HCIS / Antrian SPPD Mutasi / "+e.nama);
+  var h=hdr(e.nama+" · NPP "+e.npp,ROLE_SHORT[S.role]+" / Antrian / "+e.nama);
   var info=[["Nama / NPP",esc(e.nama)+" / "+esc(e.npp)],["Unit kerja",esc(e.unit||"-")],["Jabatan baru",esc(e.jabatan||"-")],["Grade / Level",esc(e.grade||"-")+" / "+esc(e.level||"-")],["Nomor SK",esc(base.sk||"-")]];
   if(sp) info.push(["Mutasi",esc(kantorNama(sp.form.asal))+" → "+esc(kantorNama(sp.form.tujuan))]);
   if(tp0) info.push(["Domisili",esc(tp0.tp.domisili||"-")]);
@@ -2292,8 +2334,85 @@ function vHcCase(){
   return h+(sub.kind==="tpp"?hcTppBody(sub):hcSppdBody(sub));
 }
 function hcErr(){ return S.hcErr&&S.hcErr.length?'<div class="alert" role="alert"><div class="t">'+ic("warn",18)+' Belum bisa lanjut</div><ul>'+S.hcErr.map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul></div>':''; }
+/* ---------- Kartu tahap per role. HCIS: 0–3, OAD: 4–5 & 8–9, PFA: 6–7. Role lain hanya melihat (read-only). ---------- */
+function rabSumRows(sub,c){ var r=c.rab; if(!r) return [];
+  return sub.kind==="tpp"?[["Nomor RAB",esc(r.no)],["Biaya pulang",rp(r.biayaPulang)],["Biaya pergi",rp(r.biayaPergi)],["Jumlah",'<b>'+rp(r.jumlah)+'</b>'],["Ket",twLabel(r.tw,r.th)]]
+    :[["Nomor RAB",esc(r.no)],["Jumlah",rp(r.jumlah)],["Pajak 5%",rp(r.pajak)],["Jumlah diterima",'<b>'+rp(r.diterima)+'</b>']]; }
+function okChip(d){ return d?'<span class="chip ok">Disetujui '+esc(d)+'</span>':'<span class="chip warn">Menunggu</span>'; }
+function progRows(sub,c){
+  var x=[];
+  if(c.rab){ x.push(["RAB · HCIS",esc(c.rab.no)+" · "+rp(c.rab.jumlah)]); x.push(["Approval Dept Head HCIS",okChip(c.dh)]); }
+  if(c.pr) x.push(["Purchase Requisition · OAD",esc(c.pr.no)]);
+  if(c.po) x.push(["Purchase Order · PFA",esc(c.po.no)]);
+  if(c.gr) x.push(["Goods Receipt · PFA",esc(c.gr.matDoc)]);
+  if(c.pb) x.push(["Permohonan Penggantian Biaya · OAD",esc(c.pb.no)]);
+  if(c.nd){ x.push(["Nota Dinas · OAD",esc(c.nd.no)]); x.push(["Approval Group Head",okChip(c.gh)]); }
+  return x;
+}
+function waitCard(sub,c,st){
+  var who=STAGE_ROLE[st], me=S.role, before=STAGE_ROLE.indexOf(me)>st, pr=progRows(sub,c);
+  return '<div class="card stack"><div class="row between"><span class="sec">'+esc(HC_STAGES[st])+'</span><span class="chip warn">Di '+esc(ROLE_FULL[who])+'</span></div>'+
+    '<div class="alert info"><div class="t">'+ic("eyeOpen",18)+' Hanya melihat</div><p>'+(before?'Berkas ini belum sampai ke '+esc(ROLE_FULL[me])+'. ':'')+'Tahap ini dikerjakan oleh '+esc(ROLE_FULL[who])+'.'+
+      (me==="hcis"?' HCIS memantau progres sampai berkas diserahkan ke ATA.':'')+'</p></div>'+(pr.length?rows(pr):'')+'</div>';
+}
 function hcStageCard(sub,c,e){
-  if(sub.kind==="tpp"){ var tx=tppStageCard(sub,c,e); if(tx!==null) return tx; }
+  var st=c.stage, t=esc(sub.ticket), tp=sub.kind==="tpp";
+  if(st<DONE && STAGE_ROLE[st]!==S.role) return waitCard(sub,c,st);
+  if(tp){ var tx=tppStageCard(sub,c,e); if(tx!==null) return tx; }
+  if(st<=2) return hcStageCardHcis(sub,c,e);
+  if(st===3){
+    if(!c.dh) return '<div class="card stack"><div class="row between"><span class="sec">Approval Dept Head HCIS</span><span class="chip warn">Menunggu</span></div>'+
+      '<div class="alert info"><div class="t">'+ic("eyeOpen",18)+' Hanya terlihat oleh HCS</div><p>Proses approval RAB tidak tampil di halaman karyawan. Karyawan tetap melihat status '+(tp?'Tiket PP "Diproses"':'Verifikasi HCS')+'.</p></div>'+
+      rows(rabSumRows(sub,c).concat([["Diajukan",esc(c.rab.tgl)]]))+
+      '<div class="actions"><span class="sub small" style="margin-right:auto">Simulasi keputusan Dept Head HCIS:</span><button class="btn" data-act="hcdhno" data-t="'+t+'">Kembalikan untuk revisi</button><button class="btn pri" data-act="hcdhok" data-t="'+t+'">Setujui RAB</button></div></div>';
+    return '<div class="card stack"><div class="row between"><span class="sec">Kirim RAB ke OAD</span>'+okChip(c.dh)+'</div><span class="sub small">RAB sudah disetujui Dept Head HCIS. Kirim ke Office Administration (OAD) untuk dibuatkan Purchase Requisition. Setelah dikirim, HCIS hanya bisa memantau progres.</span>'+
+      rows(rabSumRows(sub,c))+'<div class="actions"><button class="btn" data-act="hcdoc" data-k="rab" data-t="'+t+'">Pratinjau RAB</button><button class="btn pri" data-act="hcsendoad" data-t="'+t+'">Kirim RAB ke OAD</button></div></div>';
+  }
+  if(st===4){
+    return '<div class="card stack"><div class="row between"><span class="sec">RAB masuk dari HCIS</span><span class="chip">'+(tp?'Tiket PP':'SPPD Mutasi')+'</span></div><span class="sub small">Periksa RAB yang sudah disetujui Dept Head HCIS, lalu terima untuk dibuatkan Purchase Requisition.</span>'+
+      rows(rabSumRows(sub,c).concat([["Approval Dept Head HCIS",okChip(c.dh)]]))+
+      '<div class="actions"><button class="btn" data-act="hcdoc" data-k="rab" data-t="'+t+'">Pratinjau RAB</button><button class="btn pri" data-act="hcrecvrab" data-t="'+t+'">Terima RAB</button></div></div>';
+  }
+  if(st===5){
+    if(!c.pr){ var pr=prDraft(sub,c);
+      return hcErr()+'<div class="card stack"><span class="sec">Purchase Requisition (PR)</span><span class="sub small">Terisi otomatis dari RAB '+esc(c.rab.no)+' yang disetujui Dept Head HCIS ('+esc(c.dh)+').</span>'+
+        rows([["Plant",esc(pr.plant)],["Short text",esc(pr.shortText)],["Qty / UoM","1 AU"],["Delivery date",esc(pr.delivery)],["Commitment item",pr.commitment],["Fund center",pr.fund],["Valuation price",'<b>'+rp(pr.value)+'</b>'],["Release strategy","G5 - Office Administration"],["Remarks",esc(pr.remarks)]])+
+        '<div class="actions"><button class="btn" data-act="hcprev" data-k="pr" data-t="'+t+'">Pratinjau PR</button><button class="btn pri" data-act="hcpr" data-t="'+t+'">Buat PR</button></div></div>';
+    }
+    return '<div class="card stack"><div class="row between"><span class="sec">Kirim PR ke PFA</span><span class="chip ok">PR dibuat '+esc(c.pr.tgl)+'</span></div><span class="sub small">Kirim PR ke PFA (Procurement & Fixed Asset) untuk dibuatkan Purchase Order dan Goods Receipt.</span>'+
+      rows([["Nomor PR",esc(c.pr.no)],["Short text",esc(c.pr.shortText)],["Valuation price",'<b>'+rp(c.pr.value)+'</b>']])+
+      '<div class="actions"><button class="btn" data-act="hcdoc" data-k="pr" data-t="'+t+'">Pratinjau PR</button><button class="btn pri" data-act="hcsendpfa" data-t="'+t+'">Kirim ke PFA</button></div></div>';
+  }
+  if(st===6){
+    return '<div class="card stack"><div class="row between"><span class="sec">PR masuk dari OAD</span><span class="chip">'+(tp?'Tiket PP':'SPPD Mutasi')+'</span></div><span class="sub small">Periksa PR dari Office Administration, lalu terima untuk dibuatkan PO dan GR.</span>'+
+      rows([["Nomor PR",esc(c.pr.no)],["Tanggal PR",esc(c.pr.tgl)],["Short text",esc(c.pr.shortText)],["Valuation price",'<b>'+rp(c.pr.value)+'</b>'],["Nomor RAB",esc(c.rab.no)]])+
+      '<div class="actions"><button class="btn" data-act="hcdoc" data-k="pr" data-t="'+t+'">Pratinjau PR</button><button class="btn pri" data-act="hcrecvpr" data-t="'+t+'">Terima PR</button></div></div>';
+  }
+  if(st===7){
+    return hcErr()+'<div class="card stack"><span class="sec">Purchase Order & Goods Receipt</span><span class="sub small">PR '+esc(c.pr.no)+' diterima dari OAD. Setelah PO dan GR dibuat, kirim kembali ke OAD untuk Nota Dinas ke ATA.</span>'+
+      '<div class="g2"><div class="card stack" style="box-shadow:none"><b>Purchase Order</b>'+(c.po?rows([["Nomor PO",esc(c.po.no)],["Vendor",esc(c.po.vendorNo)+" - "+esc(c.po.vendor)],["Net price",rp(c.po.net)],["Tax code","PPN Masukan 0%"]])+'<button class="link" style="align-self:flex-start;padding:0" data-act="hcdoc" data-k="po" data-t="'+t+'">Lihat PO</button>':'<span class="sub small">Vendor = karyawan, nilai sesuai PR.</span><div class="row"><button class="btn" data-act="hcprev" data-k="po" data-t="'+t+'">Pratinjau PO</button><button class="btn pri" data-act="hcpo" data-t="'+t+'">Buat PO</button></div>')+'</div>'+
+      '<div class="card stack" style="box-shadow:none"><b>Goods Receipt / Service Acceptance</b>'+(c.gr?rows([["Mat. Doc",esc(c.gr.matDoc)],["G/L",esc(c.gr.gl)+" · "+(tp?"Beban Tiket Pulang Pergi":"Beban Perjalanan Dinas Pindah")],["Amount",rp(c.gr.amount)],["Posting date",esc(c.gr.posting)]])+'<button class="link" style="align-self:flex-start;padding:0" data-act="hcdoc" data-k="gr" data-t="'+t+'">Lihat GR</button>':'<span class="sub small">Dibuat setelah PO terbit.</span><div class="row"><button class="btn" data-act="hcprev" data-k="gr" data-t="'+t+'"'+(c.po?'':' disabled')+'>Pratinjau GR</button><button class="btn pri" data-act="hcgr" data-t="'+t+'"'+(c.po?'':' disabled')+'>Posting GR</button></div>')+'</div></div>'+
+      '<div class="actions"><button class="btn pri" data-act="hcsendoad2" data-t="'+t+'"'+(c.po&&c.gr?'':' disabled title="Buat PO dan posting GR dulu"')+'>Kirim ke OAD</button></div></div>';
+  }
+  if(st===8){
+    return hcErr()+'<div class="card stack"><span class="sec">Nota Dinas ke Accounting & Tax (ATA)</span><span class="sub small">PO '+esc(c.po.no)+' dan GR '+esc(c.gr.matDoc)+' sudah kembali dari PFA. Nota dinas permohonan pembayaran dibuat otomatis, lalu dimintakan approval Group Head.</span>'+
+      rows([["Kepada","Accounting and Tax Group Head"],["Hal","Permohonan Pembayaran"],["Jenis pekerjaan",esc(docJob(sub))],["Pelaksana",esc(e.nama)+" / "+esc(e.npp)],["Total",'<b>'+rp(c.rab.jumlah)+'</b>'],["Terbilang",esc(terbilang(c.rab.jumlah))],["Pembayaran",esc(docPay(sub))],["Purchase Request",esc(c.pr.no)]])+
+      '<div class="actions"><button class="btn" data-act="hcprev" data-k="nd" data-t="'+t+'">Pratinjau Nota Dinas</button><button class="btn pri" data-act="hcnd" data-t="'+t+'">Buat Nota Dinas</button></div></div>';
+  }
+  if(st===9){
+    var nd=c.nd||{};
+    return '<div class="card stack"><div class="row between"><span class="sec">'+(c.gh?'Kirim ke Accounting & Tax (ATA)':'Approval Group Head')+'</span>'+okChip(c.gh)+'</div>'+
+      rows([["Nota Dinas",esc(nd.no||"-")],["Tanggal",esc(nd.tgl||"-")],["Total",'<b>'+rp(nd.total)+'</b>']].concat(tp&&c.pb?[["Permohonan Penggantian Biaya",esc(c.pb.no)]]:[]))+
+      '<div class="tblw"><table class="ftable"><thead><tr><th>Approver</th><th>Status</th></tr></thead><tbody><tr><td class="n">Group Head Human Capital Services</td><td>'+okChip(c.gh)+'</td></tr></tbody></table></div>'+
+      (c.gh?'<div class="actions"><button class="btn" data-act="hcdoc" data-k="nd" data-t="'+t+'">Pratinjau Nota Dinas</button><button class="btn pri" data-act="hcata" data-t="'+t+'">Kirim ke ATA</button></div>'
+        :'<div class="actions"><span class="sub small" style="margin-right:auto">Simulasi keputusan Group Head (halaman Group Head belum dibuat):</span><button class="btn" data-act="hcdoc" data-k="nd" data-t="'+t+'">Pratinjau Nota Dinas</button><button class="btn pri" data-act="hcgh" data-t="'+t+'">Setujui Nota Dinas</button></div>')+'</div>';
+  }
+  if(st===DONE){
+    return '<div class="card stack"><div class="okc" style="width:84px;height:84px">'+ic("check",44,2.5).replace('stroke="currentColor"','stroke="#fff"')+'</div><div class="center"><div class="big" style="font-size:20px">Diserahkan ke Accounting & Tax</div><p class="sub" style="margin:6px 0 0">'+(c.nd?'Nota dinas '+esc(c.nd.no)+' · '+esc(c.nd.tgl)+'. ':'')+(tp?'Status Tiket PP karyawan tetap Diproses sampai dibayar ATA.':'Status karyawan berubah menjadi Proses Accounting & Tax.')+'</p></div>'+(progRows(sub,c).length?rows(progRows(sub,c)):'')+'</div>';
+  }
+  return '';
+}
+function hcStageCardHcis(sub,c,e){
   var st=c.stage, t=esc(sub.ticket), h='';
   if(st===0){
     h='<div class="card stack"><span class="sec">Pengajuan baru diterima</span><p class="sub" style="margin:0">Karyawan mengirim form SPPD Mutasi pada '+esc(sub.created)+'. Mulai dengan mengecek kelengkapan dokumen.</p><div class="actions" style="border:0;padding:0"><button class="btn pri" data-act="hcstart" data-t="'+t+'">Mulai cek kelengkapan</button></div></div>';
@@ -2331,41 +2450,6 @@ function hcStageCard(sub,c,e){
       '<div><b class="small">Catatan RAB</b><ul class="plist" style="margin-top:6px">'+r.ket.map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul></div>'+
       '<div class="actions"><button class="btn" data-act="hcprev" data-k="rab" data-t="'+t+'">Pratinjau RAB</button><button class="btn pri" data-act="hcrab" data-t="'+t+'">Ajukan ke Dept Head HCIS</button></div></div>';
   }
-  if(st===3){
-    h='<div class="card stack"><div class="row between"><span class="sec">Approval Dept Head HCIS</span><span class="chip warn">Menunggu</span></div>'+
-      '<div class="alert info"><div class="t">'+ic("eyeOpen",18)+' Hanya terlihat oleh HCIS</div><p>Proses approval RAB oleh Dept Head HCIS tidak tampil di halaman karyawan. Karyawan tetap melihat status Verifikasi HCS.</p></div>'+
-      rows([["Nomor RAB",esc(c.rab.no)],["Jumlah",rp(c.rab.jumlah)],["Pajak 5%",rp(c.rab.pajak)],["Jumlah diterima",'<b>'+rp(c.rab.diterima)+'</b>'],["Diajukan",esc(c.rab.tgl)]])+
-      '<div class="actions"><span class="sub small" style="margin-right:auto">Simulasi keputusan Dept Head HCIS:</span><button class="btn" data-act="hcdhno" data-t="'+t+'">Kembalikan untuk revisi</button><button class="btn pri" data-act="hcdhok" data-t="'+t+'">Setujui RAB</button></div></div>';
-  }
-  if(st===4){
-    var pr=prDraft(sub,c);
-    h='<div class="card stack"><span class="sec">Purchase Requisition (PR)</span><span class="sub small">Terisi otomatis dari RAB yang sudah disetujui Dept Head HCIS ('+esc(c.dh)+').</span>'+
-      rows([["Plant",esc(pr.plant)],["Short text",esc(pr.shortText)],["Qty / UoM","1 AU"],["Delivery date",esc(pr.delivery)],["Commitment item",pr.commitment],["Fund center",pr.fund],["Valuation price",'<b>'+rp(pr.value)+'</b>'],["Release strategy","G5 - Office Administration"],["Remarks",esc(pr.remarks)]])+
-      '<div class="actions"><button class="btn" data-act="hcprev" data-k="pr" data-t="'+t+'">Pratinjau PR</button><button class="btn pri" data-act="hcpr" data-t="'+t+'">Kirim PR untuk approval</button></div></div>';
-  }
-  if(st===5){
-    var a=c.prapp;
-    h='<div class="card stack"><div class="row between"><span class="sec">Approval PR '+esc(c.pr.no)+'</span><span class="chip warn">Menunggu</span></div>'+
-      '<div class="tblw"><table class="ftable"><thead><tr><th>Release</th><th>Approver</th><th>Status</th><th></th></tr></thead><tbody>'+
-      '<tr><td>Level 1 · 1Q</td><td class="n">Office Administration (OAD)</td><td>'+(a.oad?'<span class="chip ok">Disetujui '+esc(a.oad)+'</span>':'<span class="chip warn">Menunggu</span>')+'</td><td>'+(a.oad?'':'<button class="btn sm pri" data-act="hcoad" data-t="'+t+'">Simulasi: OAD setujui</button>')+'</td></tr>'+
-      '<tr><td>Level 2 · 1M</td><td class="n">Group Head Human Capital Services</td><td>'+(a.gh?'<span class="chip ok">Disetujui '+esc(a.gh)+'</span>':'<span class="chip warn">'+(a.oad?'Menunggu':'Menunggu OAD')+'</span>')+'</td><td>'+(a.gh?'':'<button class="btn sm pri" data-act="hcgh" data-t="'+t+'"'+(a.oad?'':' disabled')+'>Simulasi: Group Head setujui</button>')+'</td></tr>'+
-      '</tbody></table></div><span class="sub small">Halaman OAD dan Group Head belum dibangun; persetujuan disimulasikan dari sini.</span></div>';
-  }
-  if(st===6){
-    h='<div class="card stack"><span class="sec">Purchase Order & Goods Receipt</span><span class="sub small">PR '+esc(c.pr.no)+' sudah disetujui OAD dan Group Head.</span>'+
-      '<div class="g2"><div class="card stack" style="box-shadow:none"><b>Purchase Order</b>'+(c.po?rows([["Nomor PO",esc(c.po.no)],["Vendor",esc(c.po.vendorNo)+" - "+esc(c.po.vendor)],["Net price",rp(c.po.net)],["Tax code","PPN Masukan 0%"]])+'<button class="link" style="align-self:flex-start;padding:0" data-act="hcdoc" data-k="po" data-t="'+t+'">Lihat PO</button>':'<span class="sub small">Vendor = karyawan, nilai sesuai PR.</span><div class="row"><button class="btn" data-act="hcprev" data-k="po" data-t="'+t+'">Pratinjau PO</button><button class="btn pri" data-act="hcpo" data-t="'+t+'">Buat PO</button></div>')+'</div>'+
-      '<div class="card stack" style="box-shadow:none"><b>Goods Receipt / Service Acceptance</b>'+(c.gr?rows([["Mat. Doc",esc(c.gr.matDoc)],["G/L",esc(c.gr.gl)+" · Beban Perjalanan Dinas Pindah"],["Amount",rp(c.gr.amount)],["Posting date",esc(c.gr.posting)]])+'<button class="link" style="align-self:flex-start;padding:0" data-act="hcdoc" data-k="gr" data-t="'+t+'">Lihat GR</button>':'<span class="sub small">Dibuat setelah PO terbit.</span><div class="row"><button class="btn" data-act="hcprev" data-k="gr" data-t="'+t+'"'+(c.po?'':' disabled')+'>Pratinjau GR</button><button class="btn pri" data-act="hcgr" data-t="'+t+'"'+(c.po?'':' disabled')+'>Posting GR</button></div>')+'</div></div>'+
-      (c.po&&c.gr?'<div class="actions"><button class="btn pri" data-act="hcnext7" data-t="'+t+'">Lanjut serahkan ke ATA</button></div>':'')+'</div>';
-  }
-  if(st===7){
-    var nd=ndDraft(sub,c);
-    h='<div class="card stack"><span class="sec">Serahkan ke Accounting & Tax (ATA)</span><span class="sub small">Nota dinas permohonan pembayaran dibuat otomatis.</span>'+
-      rows([["Kepada","Accounting and Tax Group Head"],["Hal","Permohonan Pembayaran"],["Jenis pekerjaan","Perjalanan Dinas Mutasi Pindah Karyawan"],["Pelaksana",esc(e.nama)+" / "+esc(e.npp)],["Total",'<b>'+rp(nd.total)+'</b>'],["Terbilang",esc(terbilang(nd.total))],["Pembayaran","Transfer ke rekening payroll karyawan"],["Purchase Request",esc(c.pr.no)]])+
-      '<div class="actions"><button class="btn" data-act="hcprev" data-k="nd" data-t="'+t+'">Pratinjau Nota Dinas</button><button class="btn pri" data-act="hcata" data-t="'+t+'">Serahkan ke ATA</button></div></div>';
-  }
-  if(st===8){
-    h='<div class="card stack"><div class="okc" style="width:84px;height:84px">'+ic("check",44,2.5).replace('stroke="currentColor"','stroke="#fff"')+'</div><div class="center"><div class="big" style="font-size:20px">Diserahkan ke Accounting & Tax</div><p class="sub" style="margin:6px 0 0">'+(c.nd?'Nota dinas '+esc(c.nd.no)+' · '+esc(c.nd.tgl)+'. ':'')+'Status karyawan berubah menjadi Proses Accounting & Tax.</p></div></div>';
-  }
   return h;
 }
 function rabTable(sub,r){
@@ -2379,7 +2463,7 @@ function fmtN(n){ return Number(n||0).toLocaleString("id-ID"); }
 function prDraft(sub,c){ var e=subEmp(sub); if(sub.kind==="tpp") return {plant:"JM00 - Kantor Pusat Jasa Marga", shortText:"Tiket PP "+e.nama+" / "+e.npp+" "+twLabel(sub.tp.tw,sub.tp.th), delivery:today(), commitment:"6119020103", fund:"1000HO0804", value:c.rab.jumlah, remarks:"PENGGANTIAN TIKET PULANG PERGI KARYAWAN PENUGASAN a.n. "+e.nama.toUpperCase()+" / "+e.npp};
   return {plant:"JM00 - Kantor Pusat Jasa Marga", shortText:"SPPD Mutasi "+e.nama+" / "+e.npp, delivery:today(), commitment:"6119020103", fund:"1000HO0804", value:c.rab.jumlah, remarks:"PEMBAYARAN SPPD MUTASI KARYAWAN a.n. "+e.nama.toUpperCase()+" / "+e.npp}; }
 function ndDraft(sub,c){ return {total:c.rab.jumlah}; }
-function nextNo(k){ S.hcSeq[k]++; return S.hcSeq[k]; }
+function nextNo(k){ S.hcSeq[k]=(+S.hcSeq[k]||0)+1; return S.hcSeq[k]; }
 
 /* ---------- HCIS actions ---------- */
 function rabErrors(sub,c){
@@ -2395,8 +2479,9 @@ function hcPreview(t,k){
   S.hcDoc={t:t, k:k, draft:true}; render();
 }
 function hcAct(a,t){
-  var sub=subBy(t); if(!sub) return; var c=hcCase(t), e=subEmp(sub), st0=c.stage, si0=sub.statusIdx; S.hcErr=[]; S.hcDoc=null;
-  var CK=sub.kind==="tpp"?CK_TPP:CK_ITEMS;
+  var sub=subBy(t); if(!sub) return; var c=hcCase(t), e=subEmp(sub), st0=c.stage, si0=sub.statusIdx, tp=sub.kind==="tpp"; S.hcErr=[]; S.hcDoc=null;
+  if(c.stage>=DONE || STAGE_ROLE[c.stage]!==S.role){ toast("Tahap ini dikerjakan oleh "+ROLE_FULL[STAGE_ROLE[c.stage]]+"."); render(); return; }
+  var CK=tp?CK_TPP:CK_ITEMS;
   if(a==="hctix"){ tppIssueTicket(sub,c); return; }
   if(a==="hcstart"){ c.stage=1; hcSetEmpStatus(sub,1); log("HCIS mulai memverifikasi "+t+" ("+e.nama+").","info"); hcNotifyEmp(sub,"Pengajuan sedang diverifikasi HCS","Nomor "+t+" sedang dicek kelengkapannya oleh HCIS."); }
   if(a==="hcckok"){
@@ -2409,23 +2494,42 @@ function hcAct(a,t){
     if(!m2.length){ toast("Tidak ada dokumen yang ditandai Tidak ada."); }
     else { sbSaveChecklist(sub,c); log("HCIS meminta kelengkapan ke "+e.nama+": "+m2.join(", ")+".","bad"); hcNotifyEmp(sub,"HCS meminta kelengkapan dokumen","Lengkapi: "+m2.join(", ")+"."); toast("Permintaan kelengkapan dikirim ke karyawan."); }
   }
-  if(a==="hcrab"){ if(sub.kind==="tpp") hcSaveRabTpp(sub,c); else hcSaveRab(sub,c); return; }   /* disimpan ke tabel rab dulu, lalu pindah tahap */
-  if(DOC_OF_ACT[a]){ hcDocAct(a,sub,c); return; }   /* PR/PO/GR/Nota Dinas disimpan ke dokumen_pengadaan dulu */
-  if(a==="hcdhok"){ c.dh=today(); c.stage=4; sbApprove("RAB",c.rab.no,1,"dept_head_hcis","Disetujui"); log("Dept Head HCIS menyetujui RAB "+c.rab.no+".","ok"); }
-  if(a==="hcdhno"){ c.dhNote="RAB "+c.rab.no+" dikembalikan: periksa kembali komponen biaya dan jumlah hari."; c.stage=2; sbApprove("RAB",c.rab.no,1,"dept_head_hcis","Ditolak",c.dhNote); log("Dept Head HCIS mengembalikan RAB "+c.rab.no+" untuk revisi.","bad"); }
-  if(a==="hcoad"){ c.prapp.oad=today(); sbApprove("PR",c.pr.no,1,"oad","Disetujui"); log("OAD menyetujui PR "+c.pr.no+" (release level 1).","ok"); }
-  if(a==="hcgh"){ c.prapp.gh=today(); c.stage=6; sbApprove("PR",c.pr.no,2,"group_head","Disetujui"); sbPrFinal(c); log("Group Head Human Capital Services menyetujui PR "+c.pr.no+" (release level 2).","ok"); }
-  if(a==="hcnext7"){ c.stage=7; }
+  if(a==="hcrab"){ if(tp) hcSaveRabTpp(sub,c); else hcSaveRab(sub,c); return; }   /* disimpan ke tabel rab dulu, lalu pindah tahap */
+  if(DOC_OF_ACT[a]){ hcDocAct(a,sub,c); return; }   /* PR/PO/GR/PB/Nota Dinas disimpan ke dokumen_pengadaan dulu */
+  /* HCIS: approval Dept Head (simulasi), lalu kirim RAB ke OAD */
+  if(a==="hcdhok"){ c.dh=today(); sbApprove("RAB",c.rab.no,1,"dept_head_hcis","Disetujui"); log("Dept Head HCIS menyetujui RAB "+c.rab.no+".","ok"); }
+  if(a==="hcdhno"){ c.dh=null; c.dhNote="RAB "+c.rab.no+" dikembalikan: periksa kembali komponen biaya dan jumlah hari."; c.stage=2; sbApprove("RAB",c.rab.no,1,"dept_head_hcis","Ditolak",c.dhNote); log("Dept Head HCIS mengembalikan RAB "+c.rab.no+" untuk revisi.","bad"); }
+  if(a==="hcsendoad" && c.dh){ c.stage=4;
+    if(!tp){ hcSetEmpStatus(sub,2); hcNotifyEmp(sub,"Pengajuan masuk proses pengadaan","Nomor "+t+" sudah diverifikasi HCS dan sedang diproses Office Administration dan Procurement."); }
+    staffNotify("oad","RAB masuk dari HCIS","RAB "+c.rab.no+" ("+rp(c.rab.jumlah)+") untuk "+t+" a.n. "+e.nama+" menunggu diterima OAD.",t);
+    log("RAB "+c.rab.no+" dikirim HCIS ke OAD.","info"); }
+  /* OAD: terima RAB, buat PR, kirim ke PFA */
+  if(a==="hcrecvrab"){ c.stage=5; log("OAD menerima RAB "+c.rab.no+" ("+t+").","ok"); }
+  if(a==="hcsendpfa" && c.pr){ c.stage=6;
+    staffNotify("pfa","PR masuk dari OAD","PR "+c.pr.no+" ("+rp(c.pr.value)+") untuk "+t+" a.n. "+e.nama+" menunggu diterima PFA.",t);
+    log("PR "+c.pr.no+" dikirim OAD ke PFA.","info"); }
+  /* PFA: terima PR, buat PO & GR, kirim kembali ke OAD */
+  if(a==="hcrecvpr"){ c.stage=7; log("PFA menerima PR "+c.pr.no+" ("+t+").","ok"); }
+  if(a==="hcsendoad2" && c.po && c.gr){ c.stage=8;
+    staffNotify("oad","PO & GR kembali dari PFA","PO "+c.po.no+" dan GR "+c.gr.matDoc+" untuk "+t+" a.n. "+e.nama+" sudah dibuat. Lanjutkan Nota Dinas ke ATA.",t);
+    log("PO "+c.po.no+" & GR "+c.gr.matDoc+" dikirim PFA ke OAD.","info"); }
+  /* OAD: approval Group Head (simulasi), lalu kirim ke ATA */
+  if(a==="hcgh" && c.nd){ c.gh=today(); sbApprove("ND",c.nd.no,1,"group_head","Disetujui"); sbDocFinal(c.nd); log("Group Head Human Capital Services menyetujui Nota Dinas "+c.nd.no+".","ok"); }
+  if(a==="hcata" && c.gh){ c.stage=DONE;
+    log("Berkas "+t+" diserahkan ke Accounting & Tax (Nota Dinas "+c.nd.no+").","ok");
+    if(tp) hcNotifyEmp(sub,"Tiket PP diteruskan ke Accounting & Tax","Nomor "+t+" sudah diproses HCS dan sedang diproses pembayarannya oleh Accounting & Tax.");
+    else { hcSetEmpStatus(sub,3); hcNotifyEmp(sub,"Pengajuan diteruskan ke Accounting & Tax","Nomor "+t+" sudah diproses HCS dan pengadaan, dan sedang diproses Accounting & Tax."); } }
   if(c.stage!==st0 || sub.statusIdx!==si0) sbSetStage(sub,c,si0);
   render(); toTop();
 }
+function staffNotify(role, title, body, ref){ addNotif(APPROVER[role], "staff", title, body, ref); }
 function docData(sub,c,e,k,draft){
   if(!draft) return c[k];
   if(k==="rab"){ var r=rabCalc(sub,c.rabIn); r.no="(terbit saat diajukan)"; r.tgl=today(); return r; }
   if(k==="pr"){ var p=prDraft(sub,c); p.no="(terbit saat dikirim)"; p.tgl=today(); return p; }
   if(k==="po") return {no:"(terbit saat dibuat)", vendorNo:"11000"+e.npp, vendor:e.nama.toUpperCase(), net:c.rab.jumlah, tgl:today(), prNo:c.pr.no};
   if(k==="gr") return {matDoc:"(terbit saat diposting)", gl:"6119020103", amount:c.rab.jumlah, posting:today(), poNo:c.po.no};
-  if(k==="nd") return {no:"(terbit saat diserahkan)", tgl:today(), total:c.rab.jumlah};
+  if(k==="nd") return {no:"(terbit saat dibuat)", tgl:today(), total:c.rab.jumlah};
 }
 function kv2(list){ return '<table class="kv2">'+list.map(function(r){ return '<tr><td>'+r[0]+'</td><td>:</td><td>'+r[1]+'</td></tr>'; }).join("")+'</table>'; }
 function coHead(){ return '<div class="co"><b>PT Jasa Marga (Persero) Tbk</b><span>Plaza Tol Taman Mini Indonesia Indah, Jakarta 13550</span><span>Jakarta Timur - DKI Jakarta, 13550</span></div>'; }
@@ -2435,7 +2539,7 @@ function longDate(){ return new Date().toLocaleDateString("id-ID",{day:"numeric"
 function paperDoc(t,k,draft){
   var sub=subBy(t), c=hcCase(t), e=subEmp(sub);
   if(sub.kind==="tpp" && (k==="rab"||k==="pb")) return tppPaper(sub,c,e,k,draft);
-  var D=docData(sub,c,e,k,draft), pby="JMHO4HCS"+HC_USER.npp, h='';
+  var D=docData(sub,c,e,k,draft), pby="JMHO4"+({hcis:"HCS",oad:"OAD",pfa:"PFA"}[S.role]||"HCS")+HC_USER.npp, h='';
   if(k==="rab"){
     var r=D;
     h='<div class="paper land'+(draft?' draft':'')+'"><div class="ttl">RENCANA ANGGARAN BIAYA (RAB)<br>PERJALANAN DINAS MUTASI PINDAH KARYAWAN<br>AKUN BARU : 1000HO0804<br>Nomor : '+esc(r.no)+'</div>'+
@@ -2452,7 +2556,7 @@ function paperDoc(t,k,draft){
     h='<div class="paper'+(draft?' draft':'')+'">'+coHead()+'<hr class="dbl"><div class="ttl" style="margin-top:4px">PURCHASE REQUISITIONS</div>'+
       '<div class="two">'+kv2([["PR Number",esc(p.no)],["Plant",esc(p.plant)]])+kv2([["Printed Date",dShort()],["Printed By",pby],["Created Date",dShort()],["Page","1 OF 1"]])+'</div>'+
       '<div class="two" style="align-items:flex-start"><div><span class="sm">Remarks :</span><div class="pbox rem">'+esc(p.remarks)+' ('+esc(docRoute(sub))+')</div></div>'+
-      kv2([["Rel Strategy","G5 - Office Admnistration"],["Release Group","03"],["Release Code - Level 1","1Q - Office Administration"+(c.prapp.oad?" ✓":"")],["Release Code - Level 2","1M - Human Capital Services"+(c.prapp.gh?" ✓":"")]])+'</div>'+
+      kv2([["Rel Strategy","G5 - Office Admnistration"],["Release Group","03"],["Release Code - Level 1","1Q - Office Administration"],["Release Code - Level 2","1M - Human Capital Services"]])+'</div>'+
       '<table class="grid"><thead><tr><th>Item</th><th>Short Text</th><th>QTY</th><th>UOM</th><th>Delivery Date</th><th>Commitment Item</th><th>Fund Center</th><th>Valuation Price</th></tr></thead><tbody>'+
       '<tr><td>1</td><td style="text-align:left">'+esc(p.shortText)+'</td><td>1</td><td>AU</td><td>'+dDot()+'</td><td>'+p.commitment+'</td><td>'+p.fund+'</td><td class="n">'+fmtN(val)+'</td></tr>'+
       '<tr><td colspan="6" style="border:0"></td><td><b>TOTAL VALUE</b></td><td class="n"><b>'+fmtN(val)+'</b></td></tr></tbody></table>'+
@@ -2577,7 +2681,7 @@ function vPanel(cur){
 }
 function render(){
   if(S.screen.indexOf("hc")===0){
-    var hmap={hchome:vHcHome, hccase:vHcCase, hchak:vHcHak};
+    var hmap={hchome:vHcHome, hccase:vHcCase, hchak:vHcHak, hcnotif:vHcNotif};
     document.getElementById("app").innerHTML=hcTopbar()+'<div class="body">'+hcSide()+'<div class="scr"><div class="content wide">'+hmap[S.screen]()+'</div></div></div>';
     renderModal(); persist(); return;
   }
@@ -2596,7 +2700,7 @@ function renderModal(){
     md.innerHTML='<div class="modal" data-act="closeprev"><div class="box" role="dialog" aria-label="Pratinjau '+esc(lb)+'"><div class="hd"><div><b>'+esc(lb)+'</b><div class="small muted">'+esc(fl.name)+' · '+total+' halaman'+(fl.type==="dummy"?' · contoh dummy':'')+'</div></div><button class="btn sm" data-act="closeprev">Tutup</button></div><div class="bd">'+body+'</div></div></div>';
   } else if(S.hcDoc){
     var dk=S.hcDoc.k, dr=S.hcDoc.draft, nm={rab:"RAB",pr:"Purchase Requisition",po:"Purchase Order",gr:"Goods Receipt",pb:"Permohonan Penggantian Biaya", nd:"Nota Dinas ke ATA"}[dk];
-    var act={rab:"hcrab",pr:"hcpr",po:"hcpo",gr:"hcgr",pb:"hcpb",nd:"hcata"}[dk], lab={rab:"Ajukan ke Dept Head HCIS",pr:"Kirim PR untuk approval",po:"Buat PO",gr:"Posting GR",pb:"Buat Permohonan",nd:"Serahkan ke ATA"}[dk];
+    var act={rab:"hcrab",pr:"hcpr",po:"hcpo",gr:"hcgr",pb:"hcpb",nd:"hcnd"}[dk], lab={rab:"Ajukan ke Dept Head HCIS",pr:"Buat PR",po:"Buat PO",gr:"Posting GR",pb:"Buat Permohonan",nd:"Buat Nota Dinas"}[dk];
     md.innerHTML='<div class="modal" data-act="closehcdoc"><div class="box" role="dialog" aria-label="'+(dr?'Pratinjau ':'')+nm+'" style="max-width:'+(dk==="rab"?1240:860)+'px"><div class="hd"><div><b>'+(dr?'Pratinjau ':'')+nm+'</b>'+(dr?' <span class="chip warn">Draf · belum dikirim</span>':'')+'</div><button class="btn sm" data-act="closehcdoc">Tutup</button></div><div class="bd">'+paperDoc(S.hcDoc.t,dk,dr)+'</div>'+
       (dr?'<div class="ft"><span class="sub small">Periksa isi dokumen. Nomor dokumen terbit setelah dikirim.</span><button class="btn" data-act="closehcdoc">Kembali, perbaiki</button><button class="btn pri" data-act="'+act+'" data-t="'+esc(S.hcDoc.t)+'">'+lab+'</button></div>':'')+'</div></div>';
   } else md.innerHTML="";
@@ -2604,6 +2708,10 @@ function renderModal(){
 }
 
 /* ---------- events ---------- */
+/* Role akun (tabel akun) yang boleh masuk lewat tiap pilihan di halaman login, dan unit kerjanya */
+var LOGIN_ALLOW = {karyawan:["karyawan"], hcis:["hcis","dept_head_hcis","group_head"], oad:["oad"], pfa:["pfa"]};
+var LOGIN_UNIT = {hcis:"Human Capital Services", oad:"Office Administration", pfa:"Procurement & Fixed Asset"};
+function loginTabOf(role){ for(var k in LOGIN_ALLOW) if(LOGIN_ALLOW[k].indexOf(role)>=0) return k; return null; }
 function doLogin(){
   var v=(document.getElementById("npp").value||"").trim();
   if(!/^\d{5}$/.test(v)){ S.loginVal=v; S.loginErr="NPP harus 5 digit angka."; render(); return; }
@@ -2613,24 +2721,26 @@ function doLogin(){
   if(!pw){ S.loginVal=v; S.loginErr="Password wajib diisi."; render(); return; }
   S.loginVal=v; S.busy=true; if(btn){ btn.disabled=true; btn.textContent="Memeriksa NPP…"; }
   function fail(msg){ authLogout(); S.busy=false; S.loginErr=msg; render(); }
-  /* Tahap 4: login lewat Supabase Auth, lalu role dari tabel akun menentukan halaman */
+  /* Login lewat Supabase Auth, lalu role dari tabel akun (dan unit kerja) menentukan halaman */
   authLogin(v, pw).then(function(){
     return sb("akun?select=role,aktif&npp=eq."+q(v));
   }).then(function(ak){
     var acc=ak&&ak[0];
     if(!acc) return fail("NPP "+v+" belum punya akun JM-Click.");
     if(!acc.aktif) return fail("Akun NPP "+v+" tidak aktif. Hubungi admin.");
-    if(acc.role==="oad" || acc.role==="ata") return fail("Halaman "+(acc.role==="oad"?"Office Administration (OAD)":"Accounting & Tax (ATA)")+" belum tersedia di prototipe ini.");
-    if(role==="hcis" && ["hcis","dept_head_hcis","group_head"].indexOf(acc.role)<0) return fail("Akun NPP "+v+" bukan akun HCIS, tidak bisa masuk sebagai HCIS.");
-    if(role==="karyawan" && acc.role!=="karyawan") return fail("Akun NPP "+v+" adalah akun HCIS. Pilih HCIS untuk masuk.");
+    if(acc.role==="ata") return fail("Halaman Accounting & Tax (ATA) belum tersedia di prototipe ini.");
+    if(LOGIN_ALLOW[role].indexOf(acc.role)<0){ var tab=loginTabOf(acc.role), lb=LOGIN_ROLES.filter(function(x){ return x[0]===tab; })[0];
+      return fail("Akun NPP "+v+" tidak bisa masuk sebagai "+LOGIN_ROLES.filter(function(x){ return x[0]===role; })[0][1]+"."+(lb?" Pilih "+lb[1]+" untuk masuk.":"")); }
     sb("akun?npp=eq."+q(v),{method:"PATCH", body:{login_terakhir:new Date().toISOString()}}).catch(function(e){ sbErr(e); });
     return Promise.all([sbLoadEmp(v), sbLoadJarak()]).then(function(res){ var emp=res[0];
     if(!emp) return fail("NPP "+v+" tidak terdaftar di data karyawan.");
-    if(role==="hcis"){
-      HC_USER={nama:emp.nama, npp:emp.npp, jabatan:emp.jabatan};
-      return Promise.all([sbLoadSubs(null), sbLoadTarif(), sbLoadApprovers(), sbLoadTitik()]).then(function(){
-        S.busy=false; S.loginErr=""; S.hist=[]; S.role="hcis";
-        log("Autentikasi HCIS berhasil untuk NPP "+v+".","ok"); go("hchome",null,true);
+    if(LOGIN_UNIT[role] && emp.unit!==LOGIN_UNIT[role]) return fail("NPP "+v+" bukan pegawai unit "+LOGIN_UNIT[role]+", tidak bisa masuk sebagai "+ROLE_SHORT[role]+".");
+    if(role!=="karyawan"){
+      HC_USER={nama:emp.nama, npp:emp.npp, jabatan:emp.jabatan, unit:emp.unit, akunRole:acc.role};
+      S.role=role; S.notifs=[];
+      return Promise.all([sbLoadSubs(null), sbLoadTarif(), sbLoadApprovers(), sbLoadTitik(), sbLoadNotifs(v)]).then(function(){
+        S.busy=false; S.loginErr=""; S.hist=[]; S.hcFlt=null; S.hcQ="";
+        log("Autentikasi "+ROLE_SHORT[role]+" berhasil untuk NPP "+v+".","ok"); go("hchome",null,true);
       });
     }
     return sbLoadSks(v).then(function(sks){
@@ -2644,8 +2754,9 @@ function doLogin(){
         S.tpp={confirmed:false, subs:[], notifiedFor:null, seq:20}; S.flt={q:"",status:"",year:""}; S.files={};
       }
       if(S.skTujuan) SK.tujuan=S.skTujuan;
+      S.role="karyawan";
       return dbQueue.then(function(){ return Promise.all([sbLoadSubs(v), sbLoadKeluarga(v), sbLoadNotifs(v), sbLoadJarakDom(), sbLoadTitik()]); }).then(function(){
-        S.busy=false; S.loginErr=""; S.hist=[]; S.role="karyawan";
+        S.busy=false; S.loginErr=""; S.hist=[];
         log("Autentikasi berhasil untuk NPP "+v+".","ok"); checkTppNotif(); go("home",null,true);
       });
     });
@@ -2696,7 +2807,10 @@ document.addEventListener("click",function(e){
     case "hcdoc": S.hcDoc={t:t.getAttribute("data-t"), k:t.getAttribute("data-k")}; render(); break;
     case "hcprev": hcPreview(t.getAttribute("data-t"), t.getAttribute("data-k")); break;
     case "closehcdoc": if(e.target===t || t.tagName==="BUTTON"){ S.hcDoc=null; render(); } break;
-    case "hctix": case "hcpb": case "hcstart": case "hcckok": case "hcckreq": case "hcrab": case "hcdhok": case "hcdhno": case "hcpr": case "hcoad": case "hcgh": case "hcpo": case "hcgr": case "hcnext7": case "hcata": hcAct(a, t.getAttribute("data-t")); break;
+    case "hctix": case "hcpb": case "hcstart": case "hcckok": case "hcckreq": case "hcrab": case "hcdhok": case "hcdhno": case "hcsendoad": case "hcrecvrab": case "hcpr": case "hcsendpfa": case "hcrecvpr": case "hcpo": case "hcgr": case "hcsendoad2": case "hcnd": case "hcgh": case "hcata": hcAct(a, t.getAttribute("data-t")); break;
+    case "hcbell": go("hcnotif"); refreshSubs(); break;
+    case "hcnotif": var hn=S.notifs.filter(function(x){ return x.id===+t.getAttribute("data-id"); })[0]; if(!hn) break; readNotif(hn);
+      var hs2=hn.ref&&subBy(hn.ref); if(hs2) hcOpenEmp(hs2.npp||subEmp(hs2).npp, hs2.ticket); else render(); break;
     case "sppd": go("sppd"); refreshSubs(); break;
     case "tpp": go("tpp",{tppSk:t.getAttribute("data-sk")||(S.redirected?SK.no:null)}); break;
     case "start": startForm(); break;

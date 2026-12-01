@@ -1,7 +1,7 @@
 -- ============================================================
 -- SPPD Mutasi JM-Click · Fungsi reset_demo()
 -- Dipanggil tombol "Reset data demo" di halaman login (POST /rest/v1/rpc/reset_demo).
--- Jalankan SETELAH semua file SQL tahap (tahap1-4, file-kk, tpp1-karyawan, tpp2-hcis, tpp3-titik, ...).
+-- Jalankan SETELAH semua file SQL tahap (tahap1-4, file-kk, tpp1-karyawan, tpp2-hcis, tpp3-titik, alur-oad-pfa, ...).
 -- Setiap kali file tahap baru dijalankan, jalankan ulang file ini.
 -- Cara pakai: Supabase > SQL Editor > New query > paste semua > Run
 --
@@ -11,7 +11,8 @@
 --     dokumen_pengadaan, checklist_kelengkapan) kalau tabelnya sudah ada.
 --  2. Isi ulang contoh data dari Rancangan_Database_SPPD_Mutasi_fix.xlsx:
 --     Budi (10234) BELUM mengajukan SPPD; Rina (10871) pengajuan baru yang mulai dari awal
---     (Diajukan / Diterima); Agus (11302) contoh kasus yang sudah diserahkan ke ATA.
+--     (Diajukan / Diterima); Agus (11302) contoh kasus yang sudah diserahkan ke ATA
+--     (alur baru: RAB oleh HCIS, PR oleh OAD, PO & GR oleh PFA, Nota Dinas oleh OAD + approval Group Head).
 --  Data master (karyawan, sk_mutasi, kantor, jarak_kantor, keluarga, tarif_*) tidak disentuh.
 --  Nomor SPPD-MTS kembali ke awal karena dihitung dari nomor terbesar yang ada (00141 → berikutnya 00142).
 --  Id internal (identity) sengaja tidak di-restart supaya data lama di browser lain tidak
@@ -73,17 +74,18 @@ begin
 
   -- Tahap 4 (dilewati kalau tabelnya belum dibuat)
   if to_regclass('public.approval') is not null then
-    insert into approval (id, objek, objek_no, urutan, approver_npp, peran, keputusan, catatan, waktu) values
-     (1,'RAB','RAB-HCIS-2026-0491',1,'20101','dept_head_hcis','Disetujui',null,'2026-11-20 14:00+07'),
-     (2,'PR', '1000310121',        1,'30045','oad',           'Disetujui',null,'2026-11-21 09:30+07'),
-     (3,'PR', '1000310121',        2,'20001','group_head',    'Disetujui',null,'2026-11-21 13:45+07');
+    -- RAB disetujui Dept Head HCIS (dicatat HCIS); Nota Dinas disetujui Group Head (dicatat OAD)
+    insert into approval (id, objek, objek_no, urutan, approver_npp, peran, keputusan, catatan, waktu, dicatat_oleh, dicatat_role) values
+     (1,'RAB','RAB-HCIS-2026-0491',1,'20101','dept_head_hcis','Disetujui',null,'2026-11-20 14:00+07','20117','hcis'),
+     (2,'ND', 'EB.KU06.3451',      1,'20001','group_head',    'Disetujui',null,'2026-11-21 15:00+07','30045','oad');
   end if;
   if to_regclass('public.dokumen_pengadaan') is not null and to_regclass('public.rab') is not null then
-    insert into dokumen_pengadaan (id, jenis, nomor, rab_id, referensi_id, tanggal, nilai, status, dibuat_oleh, path_storage) values
-     (1,'PR','1000310121',  1,null,'2026-11-20',18075000,'Final','20117','pengadaan/pr-1000310121.pdf'),
-     (2,'PO','4000301041',  1,1,   '2026-11-21',18075000,'Final','20117','pengadaan/po-4000301041.pdf'),
-     (3,'GR','5000392721',  1,2,   '2026-11-21',18075000,'Final','20117','pengadaan/gr-5000392721.pdf'),
-     (4,'ND','EB.KU06.3451',1,3,   '2026-11-21',18075000,'Final','20117','pengadaan/nd-3451.pdf');
+    -- PR & Nota Dinas dibuat OAD (Rudi, 30045); PO & GR dibuat PFA (Andi, 50021)
+    insert into dokumen_pengadaan (id, jenis, nomor, rab_id, referensi_id, tanggal, nilai, status, dibuat_oleh, dibuat_role, path_storage) values
+     (1,'PR','1000310121',  1,null,'2026-11-20',18075000,'Final','30045','oad','pengadaan/pr-1000310121.pdf'),
+     (2,'PO','4000301041',  1,1,   '2026-11-21',18075000,'Final','50021','pfa','pengadaan/po-4000301041.pdf'),
+     (3,'GR','5000392721',  1,2,   '2026-11-21',18075000,'Final','50021','pfa','pengadaan/gr-5000392721.pdf'),
+     (4,'ND','EB.KU06.3451',1,3,   '2026-11-21',18075000,'Final','30045','oad','pengadaan/nd-3451.pdf');
   end if;
 
   insert into dokumen (id, pengajuan_id, tpp_id, jenis, nama_file, tipe_file, ukuran_kb, path_storage, diunggah_pada) values
@@ -107,7 +109,8 @@ begin
   insert into riwayat_status (id, objek, objek_id, status_lama, status_baru, oleh_npp, waktu, catatan) values
    (1,'pengajuan_sppd',3,null,'Diajukan','11302','2026-11-19 10:05+07',null),
    (2,'pengajuan_sppd',3,'Diajukan','Verifikasi HCS','20117','2026-11-19 14:00+07','Mulai diproses HCIS'),
-   (3,'pengajuan_sppd',3,'Verifikasi HCS','Proses Accounting & Tax','20117','2026-11-21 15:30+07','Diserahkan ke ATA');
+   (3,'pengajuan_sppd',3,'Verifikasi HCS','Proses Pengadaan','20117','2026-11-20 14:30+07','RAB dikirim ke OAD'),
+   (4,'pengajuan_sppd',3,'Proses Pengadaan','Proses Accounting & Tax','30045','2026-11-21 15:30+07','Diserahkan ke ATA');
 end;
 $$;
 
