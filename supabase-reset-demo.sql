@@ -1,7 +1,7 @@
 -- ============================================================
 -- SPPD Mutasi JM-Click · Fungsi reset_demo()
 -- Dipanggil tombol "Reset data demo" di halaman login (POST /rest/v1/rpc/reset_demo).
--- Jalankan SETELAH semua file SQL tahap (tahap1-4, file-kk, tpp1-karyawan, tpp2-hcis, tpp3-titik, alur-oad-pfa, ...).
+-- Jalankan SETELAH semua file SQL tahap (tahap1-4, file-kk, tpp1-karyawan, tpp2-hcis, tpp3-titik, alur-oad-pfa, pfa-upload-timeline, ...).
 -- Setiap kali file tahap baru dijalankan, jalankan ulang file ini.
 -- Cara pakai: Supabase > SQL Editor > New query > paste semua > Run
 --
@@ -80,12 +80,12 @@ begin
      (2,'ND', 'EB.KU06.3451',      1,'20001','group_head',    'Disetujui',null,'2026-11-21 15:00+07','30045','oad');
   end if;
   if to_regclass('public.dokumen_pengadaan') is not null and to_regclass('public.rab') is not null then
-    -- PR & Nota Dinas dibuat OAD (Rudi, 30045); PO & GR dibuat PFA (Andi, 50021)
-    insert into dokumen_pengadaan (id, jenis, nomor, rab_id, referensi_id, tanggal, nilai, status, dibuat_oleh, dibuat_role, path_storage) values
-     (1,'PR','1000310121',  1,null,'2026-11-20',18075000,'Final','30045','oad','pengadaan/pr-1000310121.pdf'),
-     (2,'PO','4000301041',  1,1,   '2026-11-21',18075000,'Final','50021','pfa','pengadaan/po-4000301041.pdf'),
-     (3,'GR','5000392721',  1,2,   '2026-11-21',18075000,'Final','50021','pfa','pengadaan/gr-5000392721.pdf'),
-     (4,'ND','EB.KU06.3451',1,3,   '2026-11-21',18075000,'Final','30045','oad','pengadaan/nd-3451.pdf');
+    -- PR & Nota Dinas dibuat OAD (Rudi, 30045); PO & GR dibuat di SAP lalu diunggah PFA (Andi, 50021)
+    insert into dokumen_pengadaan (id, jenis, nomor, rab_id, referensi_id, tanggal, nilai, status, dibuat_oleh, dibuat_role, path_storage, nama_file, ukuran_kb, diunggah_pada) values
+     (1,'PR','1000310121',  1,null,'2026-11-20',18075000,'Final','30045','oad','pengadaan/pr-1000310121.pdf',null,null,null),
+     (2,'PO','4000301041',  1,1,   '2026-11-21',18075000,'Final','50021','pfa','pengadaan/po-4000301041.pdf','PO_4000301041.pdf',180,'2026-11-21 09:40+07'),
+     (3,'GR','5000392721',  1,2,   '2026-11-21',18075000,'Final','50021','pfa','pengadaan/gr-5000392721.pdf','GR_5000392721.pdf',150,'2026-11-21 09:45+07'),
+     (4,'ND','EB.KU06.3451',1,3,   '2026-11-21',18075000,'Final','30045','oad','pengadaan/nd-3451.pdf',null,null,null);
   end if;
 
   insert into dokumen (id, pengajuan_id, tpp_id, jenis, nama_file, tipe_file, ukuran_kb, path_storage, diunggah_pada) values
@@ -106,11 +106,28 @@ begin
    (1,'10234','SK Mutasi terbit','Silakan isi form SPPD Mutasi.','SK-MUT/0457/DIR/XI/2026',false,'2026-11-12 08:00+07'),
    (3,'11302','Pengingat Tiket PP','Batas pengajuan Tiket PP pertama tinggal 2 hari.','SPPD-MTS-2026-00141',true,'2026-11-24 07:00+07');
 
-  insert into riwayat_status (id, objek, objek_id, status_lama, status_baru, oleh_npp, waktu, catatan) values
-   (1,'pengajuan_sppd',3,null,'Diajukan','11302','2026-11-19 10:05+07',null),
-   (2,'pengajuan_sppd',3,'Diajukan','Verifikasi HCS','20117','2026-11-19 14:00+07','Mulai diproses HCIS'),
-   (3,'pengajuan_sppd',3,'Verifikasi HCS','Proses Pengadaan','20117','2026-11-20 14:30+07','RAB dikirim ke OAD'),
-   (4,'pengajuan_sppd',3,'Proses Pengadaan','Proses Accounting & Tax','30045','2026-11-21 15:30+07','Diserahkan ke ATA');
+  -- jenis: status (status karyawan) / tahap (langkah proses) / approval (petugas_npp = pejabat penyetuju).
+  -- petugas_nama & petugas_unit diisi trigger dari tabel karyawan (supabase-pfa-upload-timeline.sql).
+  insert into riwayat_status (id, objek, objek_id, status_lama, status_baru, oleh_npp, waktu, catatan, jenis, petugas_npp) values
+   ( 1,'pengajuan_sppd',3,null,'Diajukan','11302','2026-11-19 10:05+07',null,'status',null),
+   ( 2,'pengajuan_sppd',3,'Diajukan','Verifikasi HCS','20117','2026-11-19 14:00+07','Mulai diproses HCIS','status',null),
+   ( 3,'pengajuan_sppd',3,'Verifikasi HCS','Proses Pengadaan','20117','2026-11-20 14:30+07','RAB dikirim ke OAD','status',null),
+   ( 4,'pengajuan_sppd',3,'Proses Pengadaan','Proses Accounting & Tax','30045','2026-11-21 15:30+07','Diserahkan ke ATA','status',null),
+   ( 5,'pengajuan_sppd',3,'Diterima','Cek kelengkapan','20117','2026-11-19 14:00+07',null,'tahap',null),
+   ( 6,'pengajuan_sppd',3,'Cek kelengkapan','Susun RAB','20117','2026-11-20 09:00+07',null,'tahap',null),
+   ( 7,'pengajuan_sppd',3,'Susun RAB','Approval Dept Head HCIS','20117','2026-11-20 10:15+07',null,'tahap',null),
+   ( 8,'pengajuan_sppd',3,null,'RAB disetujui Dept Head HCIS','20117','2026-11-20 14:00+07','RAB-HCIS-2026-0491','approval','20101'),
+   ( 9,'pengajuan_sppd',3,'Approval Dept Head HCIS','Terima RAB','20117','2026-11-20 14:30+07',null,'tahap',null),
+   (10,'pengajuan_sppd',3,'Terima RAB','Buat PR','30045','2026-11-20 15:00+07',null,'tahap',null),
+   (11,'pengajuan_sppd',3,'Buat PR','Terima PR','30045','2026-11-20 16:00+07',null,'tahap',null),
+   (12,'pengajuan_sppd',3,'Terima PR','Buat PO & GR','50021','2026-11-21 08:30+07',null,'tahap',null),
+   (13,'pengajuan_sppd',3,'Buat PO & GR','Buat Nota Dinas','50021','2026-11-21 10:00+07',null,'tahap',null),
+   (14,'pengajuan_sppd',3,'Buat Nota Dinas','Approval Group Head','30045','2026-11-21 13:00+07',null,'tahap',null),
+   (15,'pengajuan_sppd',3,null,'Nota Dinas disetujui Group Head','30045','2026-11-21 15:00+07','EB.KU06.3451','approval','20001'),
+   (16,'pengajuan_sppd',3,'Approval Group Head','Diserahkan ke ATA','30045','2026-11-21 15:30+07',null,'tahap',null),
+   (17,'tiket_pp',1,null,'Diajukan','11302','2026-11-22 15:13+07',null,'status',null);
+  perform setval(pg_get_serial_sequence('riwayat_status','id'),
+                 greatest(coalesce(pg_sequence_last_value(pg_get_serial_sequence('riwayat_status','id')::regclass),0),(select max(id) from riwayat_status)));
 end;
 $$;
 

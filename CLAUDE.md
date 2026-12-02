@@ -23,6 +23,7 @@ Beranda → sidebar "Travel Management" (bisa dilipat) → SPPD Mutasi, Tiket PP
 - Form 4 langkah: Data Mutasi (dari SK, read-only, jarak jalur darat) → Dokumen → Keluarga (Ya: ambil dari KK; Tidak: tetap submit, lalu berhak Tiket PP) → Review → nomor SPPD-MTS-YYYY-NNNNN.
 - Langkah Dokumen: SK Mutasi (sk_mutasi.file_sk) dan Kartu Keluarga (karyawan.file_kk) terlampir otomatis sebagai kartu "Dari sistem" (tombol Lihat, tanpa ganti/hapus) dan tidak masuk tabel dokumen. Karyawan hanya wajib upload foto rekening payroll; dokumen sekolah wajib jika mengajukan bantuan sekolah. Di review & cek kelengkapan HCIS, SK/KK diberi keterangan "diambil dari Data Karyawan".
 - Status karyawan: Draft → Diajukan → Verifikasi HCS (tahap HCIS) → Proses Pengadaan (tahap OAD & PFA) → Proses Accounting & Tax (setelah dikirim ke ATA) → Selesai.
+- Detail SPPD & detail Tiket PP punya timeline "Proses" (`procTimeline`, langkah `TL_STEPS`): Pengajuan dikirim → Pemeriksaan dokumen (HCS) → Penyusunan anggaran (HCS) → Persetujuan anggaran (HCS, Dept Head) → Permintaan pembelian/PR (OAD) → Pemesanan & penerimaan/PO-GR (PFA) → Nota dinas pembayaran (OAD) → Persetujuan pembayaran (HCS, Group Head) → Pembayaran (ATA) → Selesai. Tiap langkah: status (Selesai / Sedang diproses / Menunggu), unit, tanggal, dan petugas "Nama · Unit" (singkatan HCS/OAD/PFA/ATA). Langkah berjalan diberi latar kuning; langkah yang belum mulai abu-abu tanpa petugas. Data dari `riwayat_status` (dimuat ulang saat detail dibuka), sama di semua laptop. Petugas langkah berjalan hanya dari unit yang sedang memproses (bukan pengirim).
 
 ## Tiket Pulang Pergi (TPP)
 - Hanya untuk SPPD yang sudah diajukan dan TIDAK membawa keluarga. Tidak ada approval GM/atasan unit kerja: langsung masuk antrean HCIS.
@@ -40,14 +41,17 @@ Beranda → sidebar "Travel Management" (bisa dilipat) → SPPD Mutasi, Tiket PP
 Tahap (kolom `tahap_hcis`, berlaku untuk SPPD dan Tiket PP; "Kirim …" = tombol penutup tahap, bukan tahap tersendiri):
 - HCIS: 0 Diterima → 1 Cek kelengkapan → 2 Susun RAB → 3 Approval Dept Head HCIS (simulasi "Setujui RAB", lalu tombol "Kirim RAB ke OAD")
 - OAD: 4 Terima RAB → 5 Buat PR (lalu "Kirim ke PFA")
-- PFA: 6 Terima PR → 7 Buat PO & GR (lalu "Kirim ke OAD")
+- PFA: 6 Terima PR → 7 Upload PO & GR (nilai DB tetap 'Buat PO & GR'; lalu "Kirim ke OAD")
 - OAD: 8 Buat Nota Dinas (TPP: dulu Permohonan Penggantian Biaya) → 9 Approval Group Head (simulasi "Setujui Nota Dinas", lalu "Kirim ke ATA")
 - 10 Diserahkan ke ATA
-- Tampilan sama untuk ketiga role (gaya HCIS): antrean per karyawan, detail karyawan, stepper 10 langkah dengan label role (HCIS/OAD/PFA/ATA) di tiap tahap.
+- Tampilan sama untuk ketiga role (gaya HCIS): antrean per karyawan, detail karyawan.
+- Stepper hanya berisi langkah role yang login (`ROLE_STEPS`), tanpa label role: HCIS = Diterima → Cek kelengkapan → Susun RAB → Approval Dept Head HCIS → Kirim RAB ke OAD; OAD = Terima RAB → Buat PR → Kirim ke PFA → Buat Nota Dinas → Approval Group Head → Kirim ke ATA; PFA = Terima PR → Upload PO & GR → Kirim ke OAD. Kalau kasus sedang di role lain/sudah diserahkan: satu baris ringkas ("Diteruskan ke OAD · Buat PR", "Masih di HCIS · …", "Diserahkan ke ATA"), tanpa kartu tahap.
 - Antrean digabung per karyawan: satu baris = nama, NPP, unit, badge tahap SPPD dan tiap TPP. KPI dihitung per pengajuan. Filter: HCIS = Sedang diproses / Sudah diserahkan ke ATA / Semua; OAD & PFA = Menunggu (role itu) / Sudah dikerjakan / Semua (hanya berkas yang sudah sampai ke role itu). Pencarian nama, NPP, unit, nomor pengajuan.
 - Detail karyawan: data karyawan + dokumen bersama (SK, KK, rekening) sekali di atas, lalu tab "SPPD Mutasi" dan "Tiket PP (n)" (pilih pengajuan kalau >1). Saat dibuka, pengajuan yang menunggu role itu dipilih otomatis.
-- Tahap milik role lain tampil read-only ("Hanya melihat" + ringkasan progres RAB/PR/PO/GR/PB/ND/approval). HCIS tetap bisa memantau sampai ATA.
+- Tahap milik role lain tampil read-only (baris ringkas + data & dokumen). HCIS tetap bisa memantau sampai ATA.
 - Kolom kanan: Data pengajuan, Keluarga, Dokumen proses (RAB · HCIS, PR · OAD, PO & GR · PFA, PB & ND · OAD).
+- Teks ringkas: tanpa paragraf penjelasan di kartu tahap; maks. satu baris bantuan per bagian; penjelasan aturan di ikon (i) (`tip()`, tooltip) atau menu Panduan; tombol 1–3 kata; info yang sama tidak diulang di satu layar.
+- PO & GR dibuat di SAP, bukan di JM-Click: PFA mengunggah file PO & file GR (PDF/JPG/PNG, maks. 10 MB) dan mengisi Nomor PO, Nomor GR, tanggal posting, nilai. Nilai wajib sama dengan total RAB (peringatan langsung + ditolak saat simpan). Link "Pakai file contoh" mengisi nomor berikutnya, tanggal hari ini, nilai RAB, dan file contoh. "Simpan PO & GR" → `dokumen_pengadaan` (nomor, tanggal, nilai, nama_file, ukuran_kb, path_storage, diunggah_pada, dibuat_oleh/role); lalu "Kirim ke OAD". OAD & HCIS melihat PO (hijau) / GR (pink) lewat tombol Lihat, berwatermark SPESIMEN + nama file unggahan.
 - Notifikasi staf (lonceng + menu Notifikasi; klik membuka kasusnya): OAD saat RAB masuk & saat PO & GR kembali; PFA saat PR masuk. Karyawan: diverifikasi HCS, masuk proses pengadaan, diteruskan ke ATA.
 - Tiket PP:
   - Cek kelengkapan (HCIS): Form permohonan TPP, Copy form SPPD, SK, KK, Rekening payroll, Tiket transportasi PP, Tagihan travel agent (hanya dipesankan kantor). Dipesankan kantor: HCIS mengisi detail tiket per perjalanan (operator, rute, tanggal, jam, biaya), unggah e-ticket pulang/pergi + tagihan travel agent, lalu "Terbitkan e-ticket" (baru bisa lanjut setelah itu).
@@ -72,7 +76,7 @@ Tahap (kolom `tahap_hcis`, berlaku untuk SPPD dan Tiket PP; "Kirim …" = tombol
 
 ## Database (rencana, Supabase)
 - Rancangan lengkap: `Rancangan_Database_SPPD_Mutasi_fix.xlsx` (23 tabel termasuk jarak_domisili, rab_tpp & titik_transportasi; sheet Ringkasan, Relasi, dan Alur & Role).
-- SQL: `supabase-tahap1.sql` → `tahap2` → `tahap3` → `tahap4` → `supabase-file-kk.sql` → `supabase-tpp1-karyawan.sql` → `supabase-tpp2-hcis.sql` → `supabase-tpp3-titik.sql` → `supabase-alur-oad-pfa.sql`, lalu `supabase-reset-demo.sql`. Database yang sudah berjalan sebelum kolom `karyawan.file_kk` ada: jalankan `supabase-file-kk.sql` (sekali, aman diulang) (dijalankan manual di SQL Editor). Setiap ada file tahap baru, jalankan ulang `supabase-reset-demo.sql`. SQL Editor membatalkan semua isi file kalau ada satu error; cek hasilnya lewat API setelah dijalankan.
+- SQL: `supabase-tahap1.sql` → `tahap2` → `tahap3` → `tahap4` → `supabase-file-kk.sql` → `supabase-tpp1-karyawan.sql` → `supabase-tpp2-hcis.sql` → `supabase-tpp3-titik.sql` → `supabase-alur-oad-pfa.sql` → `supabase-pfa-upload-timeline.sql`, lalu `supabase-reset-demo.sql`. Database yang sudah berjalan sebelum kolom `karyawan.file_kk` ada: jalankan `supabase-file-kk.sql` (sekali, aman diulang) (dijalankan manual di SQL Editor). Setiap ada file tahap baru, jalankan ulang `supabase-reset-demo.sql`. SQL Editor membatalkan semua isi file kalau ada satu error; cek hasilnya lewat API setelah dijalankan.
 - Bertahap:
   - Tahap 1 (SUDAH): kantor, karyawan, sk_mutasi, pengajuan_sppd, dokumen (form karyawan muncul di antrean HCIS lintas laptop)
   - Tahap 2 (SUDAH): jarak_kantor, keluarga, pengajuan_keluarga, notifikasi, riwayat_status
@@ -84,9 +88,10 @@ Tahap (kolom `tahap_hcis`, berlaku untuk SPPD dan Tiket PP; "Kirim …" = tombol
     - pemroses / `is_hcs()` (hcis, dept_head_hcis, oad, group_head, pfa): baca & proses semua; ATA: baca semua
     - nomor SPPD-MTS & TPP dibuat fungsi database `next_no_pengajuan()` / `next_no_tpp()`; RAB/PR/PO/GR/ND dari nomor terbesar + 1
   - Alur OAD & PFA (SUDAH, `supabase-alur-oad-pfa.sql`): role `pfa` + karyawan/akun 50021 & user login; tahap baru di `tahap_hcis` (pengajuan_sppd & tiket_pp); status SPPD + "Proses Pengadaan"; kolom otomatis `posisi` (hcis/oad/pfa/ata = siapa yang memegang berkas); `approval` objek RAB (Dept Head) & ND (Group Head) + `dicatat_oleh`/`dicatat_role`; `dokumen_pengadaan.dibuat_role`. RLS: insert dokumen_pengadaan wajib `dibuat_oleh = auth_npp()` dan `dibuat_role = auth_role()`; approval wajib `dicatat_oleh = auth_npp()` dan `dicatat_role = auth_role()`.
+  - Upload PFA & timeline (SUDAH, `supabase-pfa-upload-timeline.sql`): `dokumen_pengadaan` + nama_file, ukuran_kb (≤ 10240), diunggah_pada; `riwayat_status` + jenis (status / tahap / approval), petugas_npp, petugas_nama, petugas_unit (nama & unit diisi trigger `riwayat_isi_petugas` dari tabel karyawan, supaya karyawan bisa membaca nama petugas tanpa akses ke tabel karyawan). Kode mencatat jenis 'tahap' setiap tahap berubah (oleh = akun yang login) dan 'approval' saat simulasi Dept Head / Group Head (petugas = pejabat penyetuju).
 - index.html memanggil REST API Supabase lewat `fetch` (fungsi `sb()`, kirim token login; token kedaluwarsa diperbarui otomatis), tanpa library. Sesi login hanya di memori (muat ulang = login lagi). Data Supabase dipetakan ke `S.subs` / `S.notifs` / `S.hc` supaya tampilan tidak berubah.
 - Masih di localStorage (key `sppd-mutasi-proto-v6`): draft form, konfirmasi kampung halaman TPP, log aktivitas, cache kasus HCIS (diisi ulang dari database). Tampilan & alur JANGAN berubah.
-- Kondisi awal demo: Budi (10234) BELUM mengajukan SPPD untuk SK-MUT/0457 (tombol "Isi Form", notifikasi "SK Mutasi terbit" belum dibaca); Rina (10871) = pengajuan baru yang diproses HCIS dari awal (Diajukan / Diterima, belum ada RAB); Agus (11302) = contoh kasus yang sudah diserahkan ke ATA (RAB oleh HCIS, PR & ND oleh OAD 30045, PO & GR oleh PFA 50021, ND disetujui Group Head) + TPP-2026-00018 (reimburse, Diajukan). Antrean OAD/PFA kosong di filter "Menunggu"; Agus muncul di "Sudah dikerjakan".
+- Kondisi awal demo: Budi (10234) BELUM mengajukan SPPD untuk SK-MUT/0457 (tombol "Isi Form", notifikasi "SK Mutasi terbit" belum dibaca); Rina (10871) = pengajuan baru yang diproses HCIS dari awal (Diajukan / Diterima, belum ada RAB); Agus (11302) = contoh kasus yang sudah diserahkan ke ATA (RAB oleh HCIS, PR & ND oleh OAD 30045, PO & GR diunggah PFA 50021, ND disetujui Group Head; riwayat lengkap per langkah untuk timeline) + TPP-2026-00018 (reimburse, Diajukan). Antrean OAD/PFA kosong di filter "Menunggu"; Agus muncul di "Sudah dikerjakan".
 - Tombol "Reset data demo" (halaman login) memanggil fungsi database `reset_demo()` (`supabase-reset-demo.sql`): hapus semua transaksi (termasuk tabel Tahap 3–4 kalau sudah ada), isi ulang contoh data, lalu hapus localStorage di browser itu. Data master tidak disentuh.
 - Contoh data transaksi harus sama di Excel dan `reset_demo()` (sumber utama). `supabase-tahap1/2/3/4.sql` berisi contoh data versi awal; file migrasi berikutnya + `reset_demo()` memperbaruinya.
 - Hanya pakai publishable/anon key di index.html. JANGAN pernah taruh secret/service_role key di kode atau repo.
@@ -94,8 +99,8 @@ Tahap (kolom `tahap_hcis`, berlaku untuk SPPD dan Tiket PP; "Kirim …" = tombol
 ## Aturan kerja
 - Satu file index.html, vanilla HTML/CSS/JS. pdf.js 3.11.174 dari cdnjs (baca file sebagai ArrayBuffer).
 - Event lewat atribut data-act (delegasi). Input: data-f (form), data-t (TPP), data-hc (halaman staf), data-doc (upload).
-- Halaman staf memakai satu kode untuk tiga role (`S.role` = hcis / oad / pfa; `HC_STAGES`, `STAGE_ROLE`, `DONE`); aksi tahap ditolak kalau tahapnya milik role lain.
+- Halaman staf memakai satu kode untuk tiga role (`S.role` = hcis / oad / pfa; `HC_STAGES`, `STAGE_ROLE`, `DONE`, `ROLE_STEPS`); aksi tahap ditolak kalau tahapnya milik role lain.
 - Gaya Figma JM-CLICK: font Inter, biru #08578F, navy #002A5C, tombol back #77A4C7.
 - Semua data dummy. Jangan pakai data karyawan asli.
 - Label UI Bahasa Indonesia. User suka penjelasan singkat dan praktis.
-- Setelah mengubah kode: tes alur karyawan → HCIS (kirim RAB) → OAD (PR) → PFA (PO & GR) → OAD (Nota Dinas, ACC Group Head, kirim ATA), cek status karyawan, pastikan tidak ada error di console.
+- Setelah mengubah kode: tes alur karyawan → HCIS (kirim RAB) → OAD (PR) → PFA (PO & GR) → OAD (Nota Dinas, ACC Group Head, kirim ATA), cek status & timeline karyawan (nama petugas tiap langkah), pastikan tidak ada error di console.
