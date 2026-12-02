@@ -1,7 +1,7 @@
 -- ============================================================
 -- SPPD Mutasi JM-Click · Fungsi reset_demo()
 -- Dipanggil tombol "Reset data demo" di halaman login (POST /rest/v1/rpc/reset_demo).
--- Jalankan SETELAH semua file SQL tahap (tahap1-4, file-kk, tpp1-karyawan, tpp2-hcis, tpp3-titik, alur-oad-pfa, pfa-upload-timeline, ...).
+-- Jalankan SETELAH semua file SQL tahap (tahap1-4, file-kk, tpp1-karyawan, tpp2-hcis, tpp3-titik, alur-oad-pfa, pfa-upload-timeline, karyawan-12408).
 -- Setiap kali file tahap baru dijalankan, jalankan ulang file ini.
 -- Cara pakai: Supabase > SQL Editor > New query > paste semua > Run
 --
@@ -10,7 +10,7 @@
 --     notifikasi, riwayat_status, dan tabel Tahap 3-4 & TPP (tiket_pp, rab, rab_tpp, approval,
 --     dokumen_pengadaan, checklist_kelengkapan) kalau tabelnya sudah ada.
 --  2. Isi ulang contoh data dari Rancangan_Database_SPPD_Mutasi_fix.xlsx:
---     Budi (10234) BELUM mengajukan SPPD; Rina (10871) pengajuan baru yang mulai dari awal
+--     Budi (10234) & Teguh (12408, BOD-1, SK baru terbit) BELUM mengajukan SPPD; Rina (10871) pengajuan baru yang mulai dari awal
 --     (Diajukan / Diterima); Agus (11302) contoh kasus yang sudah diserahkan ke ATA
 --     (alur baru: RAB oleh HCIS, PR oleh OAD, PO & GR oleh PFA, Nota Dinas oleh OAD + approval Group Head).
 --  Data master (karyawan, sk_mutasi, kantor, jarak_kantor, keluarga, tarif_*) tidak disentuh.
@@ -104,6 +104,7 @@ begin
 
   insert into notifikasi (id, penerima_npp, judul, pesan, referensi, dibaca, dibuat_pada) values
    (1,'10234','SK Mutasi terbit','Silakan isi form SPPD Mutasi.','SK-MUT/0457/DIR/XI/2026',false,'2026-11-12 08:00+07'),
+   (2,'12408','SK Mutasi terbit','Silakan isi form SPPD Mutasi.','SK-MUT/0478/DIR/XII/2026',false,'2026-12-01 08:00+07'),
    (3,'11302','Pengingat Tiket PP','Batas pengajuan Tiket PP pertama tinggal 2 hari.','SPPD-MTS-2026-00141',true,'2026-11-24 07:00+07');
 
   -- jenis: status (status karyawan) / tahap (langkah proses) / approval (petugas_npp = pejabat penyetuju).
