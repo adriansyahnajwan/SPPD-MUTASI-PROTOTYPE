@@ -406,9 +406,9 @@ var KEY = "sppd-mutasi-proto-v6";
    Hanya publishable key. JANGAN taruh secret/service_role key di sini. */
 var SB_URL = "https://xlgeqdierinojdsfrekf.supabase.co";
 var SB_KEY = "sb_publishable_kWCOhOXOtsxb62g1-vtBUg_zxYuJDzm";
-var SUB_SELECT = "*,dokumen(jenis,nama_file),karyawan(nama,unit,level,grade,file_kk,kampung_halaman,keluarga(id,nik,nama,hubungan,tanggal_lahir)),sk_mutasi(no_sk,tanggal_sk,tanggal_efektif,kantor_asal,kantor_tujuan,jabatan_lama,jabatan_baru,file_sk)"+
+var SUB_SELECT = "*,dokumen(jenis,nama_file,path_storage),karyawan(nama,unit,level,grade,file_kk,kampung_halaman,keluarga(id,nik,nama,hubungan,tanggal_lahir)),sk_mutasi(no_sk,tanggal_sk,tanggal_efektif,kantor_asal,kantor_tujuan,jabatan_lama,jabatan_baru,file_sk)"+
   ",pengajuan_keluarga(usia_saat_pengajuan,status,alasan_tolak,keluarga(id,nama,hubungan,tanggal_lahir,nik))"+
-  ",rab(*,dokumen_pengadaan(*)),checklist_kelengkapan(item,hasil,catatan),tiket_pp(*,dokumen(jenis,nama_file),rab_tpp(*)),surat_perjalanan(*)";
+  ",rab(*,dokumen_pengadaan(*)),checklist_kelengkapan(item,hasil,catatan),tiket_pp(*,dokumen(jenis,nama_file,path_storage),rab_tpp(*)),surat_perjalanan(*)";
 var DOC_DB = {sk:"sk", kk:"kk", rek:"rekening", skolAsal:"sekolah_asal", skolBaru:"sekolah_baru"};
 var DOC_APP = {sk:"sk", kk:"kk", rekening:"rek", sekolah_asal:"skolAsal", sekolah_baru:"skolBaru"};
 var dbQueue = Promise.resolve();   /* urutan operasi tulis dari skenario uji */
@@ -456,6 +456,38 @@ function sbErr(e){
   return (e && e.message) || "kesalahan tidak dikenal";
 }
 function q(v){ return encodeURIComponent(v); }
+/* ---------- Supabase Storage (bucket privat "dokumen"): path <npp karyawan>/<sppd|tpp|pengadaan|paket>/<nomor>/<file> ---------- */
+function stUrl(path, pre){ return SB_URL+"/storage/v1/object/"+(pre||"")+"dokumen/"+String(path).split("/").map(encodeURIComponent).join("/"); }
+function stReq(method, url, body, type){
+  function go(){
+    var h={apikey:SB_KEY}; if(SESSION) h.Authorization="Bearer "+SESSION.access_token; if(type){ h["Content-Type"]=type; h["x-upsert"]="true"; }
+    return fetch(url,{method:method, headers:h, body:body}).then(function(r){
+      if(!r.ok) return r.text().then(function(t){ var e=new Error("Storage "+r.status+": "+String(t).slice(0,160)); e.status=r.status; throw e; });
+      return method==="GET"?r.blob():r.json().catch(function(){ return {}; });
+    });
+  }
+  return go().catch(function(e){ if(SESSION && /jwt|exp/i.test(e.message||"")) return authRefresh().then(go); throw e; });
+}
+function stUpload(path, blob){ return stReq("POST", stUrl(path), blob, sniffType(null, blob.type)); }
+function stDownload(path){ return stReq("GET", stUrl(path,"authenticated/")); }
+/* Jenis file dari isi (PDF / PNG / JPEG), bukan dari nama */
+function sniffType(bytes, fallback){
+  if(bytes && bytes.length>4){ if(bytes[0]===0x25&&bytes[1]===0x50&&bytes[2]===0x44&&bytes[3]===0x46) return "application/pdf"; if(bytes[0]===0x89&&bytes[1]===0x50) return "image/png"; if(bytes[0]===0xFF&&bytes[1]===0xD8) return "image/jpeg"; }
+  return fallback && /pdf|png|jpe?g/.test(fallback)?fallback:"application/octet-stream";
+}
+/* Isi file di browser (unggahan / file contoh) → Blob untuk Storage */
+function fileBlob(fl){
+  if(!fl) return Promise.resolve(null);
+  if(fl.type==="pdf" && fl.data) return Promise.resolve(new Blob([fl.data],{type:"application/pdf"}));
+  var u=fl.type==="img"?fl.thumb:(fl.imgs&&fl.imgs[0]);
+  if(!u || String(u).indexOf("data:")!==0) return Promise.resolve(null);
+  return fetch(u).then(function(r){ return r.blob(); });
+}
+/* Unggah beberapa file ke Storage; gagal tidak membatalkan pengajuan (dicatat di log) */
+function stUploadAll(list){
+  return list.reduce(function(p,x){ return p.then(function(){ return fileBlob(x.fl).then(function(b){ if(!b) return null; return stUpload(x.path,b); })
+    .catch(function(e){ try{ console.warn("[SPPD] Unggah ke Storage gagal:", x.path, e); }catch(z){} log("File "+x.path.split("/").pop()+" gagal diunggah ke Storage.","bad"); }); }); }, Promise.resolve());
+}
 function inList(arr){ return q("("+arr.map(function(x){ return '"'+x+'"'; }).join(",")+")"); }
 function shortDate(iso){ if(!iso) return "-"; var d=new Date(iso+"T00:00:00"); return isNaN(d)?iso:d.toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"}); }
 /* Nomor SPPD-MTS berikutnya dibuat di database (karyawan tidak bisa melihat pengajuan orang lain) */
@@ -479,7 +511,7 @@ function docKb(form,k){
 }
 function docRows(id, ticket, form){
   var out=[]; DOCS.forEach(function(d){ var nm=form.docs&&form.docs[d.k]; if(!nm || d.auto) return;   /* SK & KK diambil dari data karyawan */
-    out.push({pengajuan_id:id, jenis:DOC_DB[d.k], nama_file:nm, tipe_file:tipeFile(nm), ukuran_kb:docKb(form,d.k), path_storage:"sppd/"+ticket.slice(-5)+"/"+DOC_DB[d.k]+"."+fileExt(nm)}); });
+    out.push({pengajuan_id:id, jenis:DOC_DB[d.k], nama_file:nm, tipe_file:tipeFile(nm), ukuran_kb:docKb(form,d.k), path_storage:EMP.npp+"/sppd/"+ticket+"/"+DOC_DB[d.k]+"."+fileExt(nm)}); });
   return out;
 }
 function sbLoadEmp(npp){ return sb("karyawan?select=*&npp=eq."+q(npp)).then(function(r){ return r&&r[0]||null; }); }
@@ -516,8 +548,8 @@ function sbLoadSubs(npp){
 function skInfoOf(sk){ return {no:sk.no_sk, tgl:sk.tanggal_sk, efektif:sk.tanggal_efektif, jabLama:sk.jabatan_lama, jabBaru:sk.jabatan_baru, asal:sk.kantor_asal, tujuan:sk.kantor_tujuan}; }
 function kkOf(k){ return (k.keluarga||[]).slice().sort(function(a,b){ return a.id-b.id; }).map(function(x){ return {kid:x.id, hub:x.hubungan, nama:x.nama, tgl:x.tanggal_lahir, nik:x.nik}; }); }
 function subFromRow(r, loc, dbHist){
-  var sk=r.sk_mutasi||{}, k=r.karyawan||{}, docs={}, si=STATUS_FLOW.indexOf(r.status), same=loc&&loc.id===r.id;
-  (r.dokumen||[]).forEach(function(d){ var a=DOC_APP[d.jenis]; if(a) docs[a]=d.nama_file; });
+  var sk=r.sk_mutasi||{}, k=r.karyawan||{}, docs={}, paths={}, si=STATUS_FLOW.indexOf(r.status), same=loc&&loc.id===r.id;
+  (r.dokumen||[]).forEach(function(d){ var a=DOC_APP[d.jenis]; if(a){ docs[a]=d.nama_file; paths[a]=d.path_storage; } });
   if(sk.file_sk) docs.sk=baseName(sk.file_sk); if(k.file_kk) docs.kk=baseName(k.file_kk);   /* SK & KK dari data karyawan */
   var bawa=r.bawa_keluarga?"ya":"tidak", lf=same&&loc.form;
   var pk=(r.pengajuan_keluarga||[]).filter(function(x){ return x.keluarga; }).sort(function(a,b){ return a.keluarga.id-b.keluarga.id; })
@@ -529,13 +561,13 @@ function subFromRow(r, loc, dbHist){
   var rabRow=Array.isArray(r.rab)?(r.rab[0]||null):(r.rab||null);
   /* Tiket PP pertama diajukan bersama SPPD (gabung): diproses dalam kasus SPPD yang sama */
   var g=(r.tiket_pp||[]).filter(function(x){ return x.gabung; })[0]||null;
-  if(g) (g.dokumen||[]).forEach(function(d){ docs[d.jenis]=d.nama_file; });
+  if(g) (g.dokumen||[]).forEach(function(d){ docs[d.jenis]=d.nama_file; paths[d.jenis]=d.path_storage; });
   return {id:r.id, ticket:r.no_pengajuan, npp:r.npp, created:(same&&loc.created)||shortDate(r.diajukan_pada), diajukanISO:r.diajukan_pada,
     rabDb:rabRow, pengDb:(rabRow&&rabRow.dokumen_pengadaan)||[], ckDb:r.checklist_kelengkapan||[], tpp:r.tiket_pp||[], skInfo:skInfoOf(sk), kkAll:kkOf(k), kampung:k.kampung_halaman,
     statusIdx:si<0?0:si, tahap:Math.max(0,HC_STAGES.indexOf(r.tahap_hcis)), sk:r.no_sk, history:hist,
     tp:g?tpObj(g):null, rabTDb:g?one(g.rab_tpp):null, spDb:one(r.surat_perjalanan),
     emp:{nama:k.nama, npp:r.npp, unit:k.unit, jabatan:sk.jabatan_baru, level:k.level, grade:k.grade},
-    form:{asal:sk.kantor_asal, tujuan:sk.kantor_tujuan, bawa:bawa, anggota:anggota, bantuanSekolah:!!r.bantuan_sekolah, docs:docs}};
+    form:{asal:sk.kantor_asal, tujuan:sk.kantor_tujuan, bawa:bawa, anggota:anggota, bantuanSekolah:!!r.bantuan_sekolah, docs:docs, paths:paths}};
 }
 function sbSetStage(sub, c, si0){
   if(sub.kind==="tpp"){ tppSetStage(sub,c,si0); return; }
@@ -775,9 +807,10 @@ function hcFromPengadaan(sub,c){
   function ok(objek,no,urut){ return ap.filter(function(a){ return a.objek===objek && a.objek_no===no && a.urutan===urut && a.keputusan==="Disetujui"; })[0]; }
   var a1=ok("RAB",c.rab.no,1); if(a1 && !c.dh) c.dh=tsDate(a1.waktu);
   if(by.PR && !c.pr){ var pr=prDraft(sub,c); pr.no=by.PR.nomor; pr.tgl=shortDate(by.PR.tanggal); pr.value=+by.PR.nilai; pr.dbId=by.PR.id; pr.by=by.PR.dibuat_oleh; c.pr=pr; }
-  if(by.PO && !c.po) c.po={no:by.PO.nomor, vendorNo:"11000"+e.npp, vendor:String(e.nama||"").toUpperCase(), net:+by.PO.nilai, tgl:shortDate(by.PO.tanggal), prNo:c.pr?c.pr.no:"", dbId:by.PO.id, file:by.PO.nama_file};
-  if(by.GR && !c.gr) c.gr={matDoc:by.GR.nomor, gl:"6119020103", amount:+by.GR.nilai, posting:shortDate(by.GR.tanggal), poNo:c.po?c.po.no:"", dbId:by.GR.id, file:by.GR.nama_file};
+  if(by.PO && !c.po) c.po={no:by.PO.nomor, vendorNo:"11000"+e.npp, vendor:String(e.nama||"").toUpperCase(), net:+by.PO.nilai, tgl:shortDate(by.PO.tanggal), prNo:c.pr?c.pr.no:"", dbId:by.PO.id, file:by.PO.nama_file, path:by.PO.path_storage};
+  if(by.GR && !c.gr) c.gr={matDoc:by.GR.nomor, gl:"6119020103", amount:+by.GR.nilai, posting:shortDate(by.GR.tanggal), poNo:c.po?c.po.no:"", dbId:by.GR.id, file:by.GR.nama_file, path:by.GR.path_storage};
   if(by.PB && !c.pb) c.pb={no:by.PB.nomor, tgl:shortDate(by.PB.tanggal), total:+by.PB.nilai, dbId:by.PB.id, prNo:c.pr?c.pr.no:"", prTgl:c.pr?c.pr.tgl:""};
+  if(by.PAKET && !c.paket) c.paket={no:by.PAKET.nomor, nama:by.PAKET.nama_file, path:by.PAKET.path_storage, kb:by.PAKET.ukuran_kb, dbId:by.PAKET.id, tgl:shortDate(by.PAKET.tanggal)};
   if(by.ND && !c.nd) c.nd={no:by.ND.nomor, tgl:shortDate(by.ND.tanggal), total:+by.ND.nilai, dbId:by.ND.id};
   if(c.nd){ var g=ok("ND",c.nd.no,1); if(g && !c.gh) c.gh=tsDate(g.waktu); }
   if(c.pb){ var p1=ok("PB",c.pb.no,1), p2=ok("PB",c.pb.no,2); if(p1 && !c.pbDh) c.pbDh=tsDate(p1.waktu); if(p2 && !c.pbGh) c.pbGh=tsDate(p2.waktu); }
@@ -836,8 +869,8 @@ var CK_TPP = [
   {k:"tiket_pp", label:"Tiket transportasi PP", docs:["tiket_pulang","tiket_pergi"]},
   {k:"tagihan_travel", label:"Tagihan travel agent", docs:["tagihan_travel"], kantorOnly:true}
 ];
-var TPP_HC_SELECT = "*,dokumen(jenis,nama_file),rab_tpp(*,dokumen_pengadaan(*)),checklist_kelengkapan(item,hasil,catatan)"+
-  ",pengajuan_sppd(id,no_pengajuan,npp,bawa_keluarga,karyawan(nama,unit,level,grade,file_kk,kampung_halaman,keluarga(id,nik,nama,hubungan,tanggal_lahir)),sk_mutasi(no_sk,tanggal_sk,tanggal_efektif,kantor_asal,kantor_tujuan,jabatan_lama,jabatan_baru,file_sk),dokumen(jenis,nama_file))";
+var TPP_HC_SELECT = "*,dokumen(jenis,nama_file,path_storage),rab_tpp(*,dokumen_pengadaan(*)),checklist_kelengkapan(item,hasil,catatan)"+
+  ",pengajuan_sppd(id,no_pengajuan,npp,bawa_keluarga,karyawan(nama,unit,level,grade,file_kk,kampung_halaman,keluarga(id,nik,nama,hubungan,tanggal_lahir)),sk_mutasi(no_sk,tanggal_sk,tanggal_efektif,kantor_asal,kantor_tujuan,jabatan_lama,jabatan_baru,file_sk),dokumen(jenis,nama_file,path_storage))";
 function one(x){ return Array.isArray(x)?(x[0]||null):(x||null); }
 function hhmm(t){ return t?String(t).slice(0,5):""; }
 function kotaOf(kode){ var k=kantor(kode); return k?k.q:kantorNama(kode); }
@@ -857,14 +890,14 @@ function sbLoadTppHc(old){
   });
 }
 function tppSubFromRow(r, loc){
-  var sp=r.pengajuan_sppd||{}, k=sp.karyawan||{}, sk=sp.sk_mutasi||{}, docs={}, rabRow=one(r.rab_tpp);
-  (sp.dokumen||[]).forEach(function(d){ if(d.jenis==="rekening") docs.rek=d.nama_file; });
+  var sp=r.pengajuan_sppd||{}, k=sp.karyawan||{}, sk=sp.sk_mutasi||{}, docs={}, paths={}, rabRow=one(r.rab_tpp);
+  (sp.dokumen||[]).forEach(function(d){ if(d.jenis==="rekening"){ docs.rek=d.nama_file; paths.rek=d.path_storage; } });
   docs.sk=baseName(sk.file_sk); docs.kk=baseName(k.file_kk);
-  (r.dokumen||[]).forEach(function(d){ docs[d.jenis]=d.nama_file; });
+  (r.dokumen||[]).forEach(function(d){ docs[d.jenis]=d.nama_file; paths[d.jenis]=d.path_storage; });
   return {kind:"tpp", id:r.id, ticket:r.no_tpp, npp:sp.npp, created:shortDate(r.diajukan_pada), diajukanISO:r.diajukan_pada,
     statusIdx:r.status==="Diajukan"?0:1, tahap:Math.max(0,HC_STAGES.indexOf(r.tahap_hcis)), sk:sk.no_sk, history:[], sppdNo:sp.no_pengajuan,
     emp:{nama:k.nama, npp:sp.npp, unit:k.unit, jabatan:sk.jabatan_baru, level:k.level, grade:k.grade},
-    form:{asal:r.asal, tujuan:r.asal, bawa:"tidak", anggota:[], bantuanSekolah:false, docs:docs},
+    form:{asal:r.asal, tujuan:r.asal, bawa:"tidak", anggota:[], bantuanSekolah:false, docs:docs, paths:paths},
     tp:tpObj(r),
     rabDb:rabRow, pengDb:(rabRow&&rabRow.dokumen_pengadaan)||[], ckDb:r.checklist_kelengkapan||[], skInfo:skInfoOf(sk), kkAll:kkOf(k), kampung:k.kampung_halaman};
 }
@@ -970,7 +1003,7 @@ function hcTakeFile(t, key, file){
   if(file.size>10*1024*1024){ S.hcErr=[lbl+": maks. 10 MB."]; render(); return; }
   if(!ok){ S.hcErr=[lbl+": harus PDF, JPG, atau PNG."]; render(); return; }
   S.hcErr=[]; c.tixF[key]={name:file.name, kb:Math.max(1,Math.ceil(file.size/1024))}; render();
-  if(PG_FILES[key]) loadPreview(pgKey(t,key), file, PG_FILES[key]+" · "+subEmp(subBy(t)).nama);
+  if(PG_FILES[key]||TIX_FILES[key]) loadPreview(pgKey(t,key), file, (PG_FILES[key]||TIX_FILES[key])+" · "+subEmp(subBy(t)).nama);
 }
 /* Isi file unggahan (PDF/gambar) untuk pratinjau di modal; hanya di browser yang mengunggah */
 function loadPreview(k, file, lb){
@@ -986,6 +1019,7 @@ function openPgFile(t,k){
     if(!fl.thumb){ toast("Memuat pratinjau…"); return; }
     S.preview=key; render(); if(fl.type==="pdf") renderAllPages(key); return; }
   if(!d && !f) return;
+  if(d && d.path){ openStored("st_"+t+"_"+k, d.path, d.file, (k==="po"?"File PO":"File GR")+" · "+subEmp(subBy(t)).nama, function(){ S.hcDoc={t:t, k:k}; render(); }); return; }
   S.hcDoc={t:t, k:k}; render();
 }
 function tixCard(sub,c){
@@ -1028,15 +1062,16 @@ function tppIssueTicket(sub,c){
     operator_pergi:v("opPergi"), rute_pergi:v("rutePergi"), tgl_pergi:v("tglPergi"), jam_pergi:v("jamPergi"), biaya_pergi:+v("biayaPergi"), eticket_terbit_pada:new Date().toISOString()};
   var jenis={eticket_pulang:"tiket_pulang", eticket_pergi:"tiket_pergi", tagihan_travel:"tagihan_travel"};
   var tid=tpId(sub), tno=tpNo(sub);
-  var docs=Object.keys(jenis).map(function(k){ var f=fx[k]; return {pengajuan_id:null, tpp_id:tid, jenis:jenis[k], nama_file:f.name, tipe_file:tipeFile(f.name), ukuran_kb:f.kb, path_storage:"tpp/"+tno.slice(-5)+"/"+jenis[k]+"."+fileExt(f.name)}; });
+  var docs=Object.keys(jenis).map(function(k){ var f=fx[k]; return {pengajuan_id:null, tpp_id:tid, jenis:jenis[k], nama_file:f.name, tipe_file:tipeFile(f.name), ukuran_kb:f.kb, path_storage:sub.npp+"/tpp/"+tno+"/"+jenis[k]+"."+fileExt(f.name), _k:k}; });
   dbQueue.then(function(){ return sb("tiket_pp?id=eq."+tid,{method:"PATCH", body:body}); })
   .then(function(){ return sb("dokumen?tpp_id=eq."+tid+"&jenis=in.(tiket_pulang,tiket_pergi,tagihan_travel)",{method:"DELETE"}); })
-  .then(function(){ return sb("dokumen",{method:"POST", body:docs}); })
+  .then(function(){ return sb("dokumen",{method:"POST", body:docs.map(function(d){ var o=Object.assign({},d); delete o._k; return o; })}); })
+  .then(function(){ return stUploadAll(docs.map(function(d){ return {path:d.path_storage, fl:S.files[pgKey(sub.ticket,d._k)]}; })); })
   .then(function(){
     S.busy=false;
     t.opPulang=body.operator_pulang; t.rutePulang=body.rute_pulang; t.pulang=body.tgl_pulang; t.jamPulang=body.jam_pulang; t.biayaPulang=body.biaya_pulang;
     t.opPergi=body.operator_pergi; t.rutePergi=body.rute_pergi; t.pergi=body.tgl_pergi; t.jamPergi=body.jam_pergi; t.biayaPergi=body.biaya_pergi; t.eticketAt=body.eticket_terbit_pada;
-    docs.forEach(function(d){ sub.form.docs[d.jenis]=d.nama_file; });
+    docs.forEach(function(d){ sub.form.docs[d.jenis]=d.nama_file; (sub.form.paths=sub.form.paths||{})[d.jenis]=d.path_storage; });
     delete c.check.tiket_pp; delete c.check.tagihan_travel;
     addNotif(sub.npp, "tpp", "E-ticket sudah terbit", "E-ticket Tiket PP "+tno+" (pulang "+fmtDate(t.pulang)+", pergi "+fmtDate(t.pergi)+") sudah terbit. Unduh di menu Tiket Pulang Pergi.", tno);
     log("E-ticket "+sub.ticket+" diterbitkan ("+t.opPulang+" / "+t.opPergi+", "+rp(t.biayaPulang+t.biayaPergi)+"); notifikasi dikirim ke karyawan.","ok");
@@ -1190,7 +1225,7 @@ var TPP_DOC_DB = {t_tiket_pulang:"tiket_pulang", t_bukti_pulang:"bukti_pulang", 
 function tppDocRows(row, f){
   var out=[]; if(f.skema!=="reimburse") return out;
   Object.keys(TPP_DOC_DB).forEach(function(k){ var nm=f.docs[k]; if(!nm) return;
-    out.push({pengajuan_id:null, tpp_id:row.id, jenis:TPP_DOC_DB[k], nama_file:nm, tipe_file:tipeFile(nm), ukuran_kb:docKb(f,k), path_storage:"tpp/"+row.no_tpp.slice(-5)+"/"+TPP_DOC_DB[k]+"."+fileExt(nm)}); });
+    out.push({pengajuan_id:null, tpp_id:row.id, jenis:TPP_DOC_DB[k], nama_file:nm, tipe_file:tipeFile(nm), ukuran_kb:docKb(f,k), path_storage:EMP.npp+"/tpp/"+row.no_tpp+"/"+TPP_DOC_DB[k]+"."+fileExt(nm)}); });
   return out;
 }
 
@@ -1608,7 +1643,7 @@ function pageImg(doc,n,w){
 function renderPdf(k){
   var fl=S.files[k]; if(!fl) return; fl.busy=true;
   if(!window.pdfjsLib){ fl.err=true; fl.busy=false; render(); return; }
-  pdfDoc(fl).then(function(doc){ fl.pages=doc.numPages; return pageImg(doc,1,900); })
+  return pdfDoc(fl).then(function(doc){ fl.pages=doc.numPages; return pageImg(doc,1,900); })
   .then(function(img){ fl.thumb=img; fl.imgs=[img]; })
   .catch(function(err){ fl.err=true; try{ console.error("[SPPD] Pratinjau PDF gagal:", err); }catch(e){} })
   .then(function(){ fl.busy=false; render(); });
@@ -1727,6 +1762,11 @@ function submit(){
     return sbNextTppNo().then(function(no){ return sb("tiket_pp",{method:"POST", prefer:"return=representation", body:tppBody(no,row.id,tf,tw,true)}); })
       .then(function(r){ trow=r[0]; var docs=tppDocRows(trow,tf); return docs.length?sb("dokumen",{method:"POST", body:docs}):null; })
       .then(function(){ return sb("riwayat_status",{method:"POST", body:{objek:"tiket_pp", objek_id:trow.id, status_lama:null, status_baru:"Diajukan", oleh_npp:EMP.npp, catatan:"Diajukan bersama "+row.no_pengajuan}}); });
+  }).then(function(){
+    /* File asli ke Storage (rekening, dokumen sekolah, e-ticket & bukti transaksi) */
+    var up=docRows(row.id,row.no_pengajuan,snap).map(function(d){ return {path:d.path_storage, fl:S.files[DOC_APP[d.jenis]]}; });
+    if(trow) up=up.concat(tppDocRows(trow,tf).map(function(d){ return {path:d.path_storage, fl:S.files["t_"+d.jenis]}; }));
+    return stUploadAll(up);
   }).then(function(){
     S.busy=false; submitDone(row, snap, trow);
   }).catch(function(e){
@@ -2424,7 +2464,7 @@ function tppSubmit(){
     return sb("tiket_pp",{method:"POST", prefer:"return=representation", body:tppBody(no,sub.id,f,c,false)});
   }).then(function(r){
     row=r[0]; var docs=tppDocRows(row,f);
-    return docs.length?sb("dokumen",{method:"POST", body:docs}):null;
+    return (docs.length?sb("dokumen",{method:"POST", body:docs}):Promise.resolve()).then(function(){ return stUploadAll(docs.map(function(d){ return {path:d.path_storage, fl:S.files["t_"+d.jenis]}; })); });
   }).then(function(){
     S.busy=false; tppDone(row,f);
   }).catch(function(e){
@@ -2693,8 +2733,12 @@ function docBtns(sub){
 /* Dokumen proses (RAB, PR, PO, GR, PB, Nota Dinas) + siapa yang membuat */
 function genDocs(c, t){
   var items=[["rab","RAB",c.rab&&c.rab.no,"HCIS"],["spa","Surat Perintah",!c.tpp&&c.sp&&c.sp.noA,"Sistem"],["spb","Surat Permohonan",!c.tpp&&c.sp&&c.sp.noB,"HCIS"],["pr","Purchase Requisition",c.pr&&c.pr.no,"OAD"],["po","Purchase Order",c.po&&c.po.no,"PFA"],["gr","Goods Receipt",c.gr&&c.gr.matDoc,"PFA"],["pb","Permohonan Penggantian Biaya",c.pb&&c.pb.no,"HCIS"],["nd","Nota Dinas ke ATA",c.nd&&c.nd.no,"OAD"]].filter(function(x){return x[2];});
+  if(c.paket) items.push(["paket","Paket dokumen ATA",c.paket.nama,"OAD"]);
   if(!items.length) return '<span class="sub small">Belum ada dokumen yang dibuat.</span>';
-  return '<div class="stack" style="gap:6px">'+items.map(function(x){ return '<div class="row between"><span class="small"><b>'+x[1]+'</b> · '+esc(x[2])+' <span class="sub" style="font-size:11px">· '+x[3]+'</span></span><button class="link" style="padding:0;font-size:12px" data-act="'+(x[0]==="po"||x[0]==="gr"?"hcpgfile":"hcdoc")+'" data-t="'+esc(t)+'" data-k="'+x[0]+'">Lihat</button></div>'; }).join("")+'</div>';
+  function lk(act,label,k){ return '<button class="link" style="padding:0;font-size:12px" data-act="'+act+'" data-t="'+esc(t)+'"'+(k?' data-k="'+k+'"':'')+'>'+label+'</button>'; }
+  return '<div class="stack" style="gap:6px">'+items.map(function(x){ var k=x[0];
+    var acts=k==="paket"?lk("hcpaketv","Lihat")+lk("hcpaketdl","Unduh"):lk(k==="po"||k==="gr"?"hcpgfile":"hcdoc","Lihat",k)+(canPrint(k)?lk("hcprint","Print",k):'');
+    return '<div class="row between"><span class="small"><b>'+x[1]+'</b> · '+esc(x[2])+' <span class="sub" style="font-size:11px">· '+x[3]+'</span></span><span class="row" style="gap:10px">'+acts+'</span></div>'; }).join("")+'</div>';
 }
 function docList(sub,list){
   var tk=esc(sub.ticket), have=list.filter(function(d){ return sub.form.docs&&sub.form.docs[d[0]]; });
@@ -2777,7 +2821,8 @@ function hcStageCard(sub,c,e){
       btn("hcprev","Pratinjau Nota Dinas","nd")+btn("hcnd","Buat Nota Dinas",0,1,!pbOk)); }
   if(st===9){ var nd=c.nd||{}, r9=rows([["Nota Dinas",esc(nd.no||"-")],["Tanggal",esc(nd.tgl||"-")],["Total",'<b>'+rp(nd.total)+'</b>']].concat(c.pb?[["Permohonan",esc(c.pb.no)]]:[]));
     if(!c.gh) return card("Approval Group Head",okChip(c.gh),r9,'<span class="sub small" style="margin-right:auto">Simulasi Group Head:</span>'+btn("hcdoc","Pratinjau Nota Dinas","nd")+btn("hcgh","Setujui Nota Dinas",0,1));
-    return card("Kirim ke ATA",okChip(c.gh),r9,btn("hcdoc","Pratinjau Nota Dinas","nd")+btn("hcata","Kirim ke ATA",0,1));
+    return card("Kirim ke ATA",okChip(c.gh),r9+(c.paket?rows([["Paket dokumen ATA",esc(c.paket.nama)+' <span class="sub small">· '+c.paket.kb+' KB</span>']]):'<span class="sub small">Buat paket dokumen ATA (satu PDF) sebelum dikirim.</span>'),
+      (c.paket?btn("hcpaketv","Pratinjau Paket")+btn("hcpaketdl","Unduh")+btn("hcpaket","Buat Ulang"):btn("hcdoc","Pratinjau Nota Dinas","nd")+btn("hcpaket","Buat Paket Dokumen ATA",0,1))+btn("hcata","Kirim ke ATA",0,!!c.paket,!c.paket));
   }
   return '';
 }
@@ -2830,13 +2875,15 @@ function pfaSave(sub,c){
   var tp=sub.kind==="tpp", poRow=null;
   function row(j,no,ref,f){ return {jenis:j, nomor:no, rab_id:tp?null:sub.rabDb.id, rab_tpp_id:tp?sub.rabDb.id:null, referensi_id:ref, tanggal:pg.tgl, nilai:nil, status:"Final",
     dibuat_oleh:HC_USER.npp, dibuat_role:HC_USER.akunRole||S.role, nama_file:f.name, ukuran_kb:f.kb, diunggah_pada:new Date().toISOString(),
-    path_storage:"pengadaan/"+(tp?"tpp-":"")+j.toLowerCase()+"-"+no+"."+(fileExt(f.name)||"pdf")}; }
+    path_storage:sub.npp+"/pengadaan/"+sub.ticket+"/"+j.toLowerCase()+"-"+no+"."+(fileExt(f.name)||"pdf")}; }
   dbQueue.then(function(){ return sb("dokumen_pengadaan",{method:"POST", prefer:"return=representation", body:row("PO",poNo,(c.pr&&c.pr.dbId)||null,fx.pg_po)}); })
   .then(function(r){ poRow=r&&r[0]; return sb("dokumen_pengadaan",{method:"POST", prefer:"return=representation", body:row("GR",grNo,poRow&&poRow.id,fx.pg_gr)}); })
   .then(function(r){
     var grRow=r&&r[0], e=subEmp(sub); S.busy=false; sub.pengDb=(sub.pengDb||[]).concat([poRow,grRow].filter(Boolean));
-    c.po={no:poNo, vendorNo:"11000"+e.npp, vendor:String(e.nama||"").toUpperCase(), net:nil, tgl:shortDate(pg.tgl), prNo:c.pr.no, dbId:poRow&&poRow.id, file:fx.pg_po.name};
-    c.gr={matDoc:grNo, gl:"6119020103", amount:nil, posting:shortDate(pg.tgl), poNo:poNo, dbId:grRow&&grRow.id, file:fx.pg_gr.name};
+    c.po={no:poNo, vendorNo:"11000"+e.npp, vendor:String(e.nama||"").toUpperCase(), net:nil, tgl:shortDate(pg.tgl), prNo:c.pr.no, dbId:poRow&&poRow.id, file:fx.pg_po.name, path:poRow&&poRow.path_storage};
+    c.gr={matDoc:grNo, gl:"6119020103", amount:nil, posting:shortDate(pg.tgl), poNo:poNo, dbId:grRow&&grRow.id, file:fx.pg_gr.name, path:grRow&&grRow.path_storage};
+    var ups=[]; if(!fx.pg_po.demo) ups.push({path:c.po.path, fl:S.files[pgKey(sub.ticket,"pg_po")]}); if(!fx.pg_gr.demo) ups.push({path:c.gr.path, fl:S.files[pgKey(sub.ticket,"pg_gr")]});
+    stUploadAll(ups);
     log("PFA mengunggah PO "+poNo+" & GR "+grNo+" untuk "+sub.ticket+".","ok"); render(); toTop();
   }).catch(function(err){
     S.busy=false; if(poRow&&poRow.id) sb("dokumen_pengadaan?id=eq."+poRow.id,{method:"DELETE"}).catch(function(){});
@@ -2964,6 +3011,8 @@ function hcAct(a,t){
     log("PO "+c.po.no+" & GR "+c.gr.matDoc+" dikirim PFA ke OAD.","info"); }
   /* OAD: approval Group Head (simulasi), lalu kirim ke ATA */
   if(a==="hcgh" && c.nd){ c.gh=today(); sbApprove("ND",c.nd.no,1,"group_head","Disetujui"); addRiwayat(sub.id, null, "Nota Dinas disetujui Group Head", HC_USER.npp, c.nd.no, tp?"tiket_pp":"pengajuan_sppd", "approval", APPROVER.group_head); sbDocFinal(c.nd); log("Group Head Human Capital Services menyetujui Nota Dinas "+c.nd.no+".","ok"); }
+  if(a==="hcpaket"){ if(c.gh) hcPaket(sub,c); return; }
+  if(a==="hcata" && c.gh && !c.paket){ S.hcErr=["Buat paket dokumen ATA dulu."]; render(); toTop(); return; }
   if(a==="hcata" && c.gh){ c.stage=DONE;
     log("Berkas "+t+" diserahkan ke Accounting & Tax (Nota Dinas "+c.nd.no+").","ok");
     if(tp) hcNotifyEmp(sub,"Tiket PP diteruskan ke Accounting & Tax","Nomor "+t+" sudah diproses HCS dan sedang diproses pembayarannya oleh Accounting & Tax.");
@@ -3130,12 +3179,175 @@ function paperDoc(t,k,draft){
     return h+tail+tppPaper(sub,c,e,"rab",draft,{r:rt, sppd:D.jumlah}); }
   return h+tail;
 }
+/* Pratinjau file di halaman staf: file asli dari Storage kalau ada, selain itu dokumen contoh (spesimen) */
 function openHcFile(t,k){
   var sub=subBy(t); if(!sub) return;
   if(isMine(sub) && S.files[k] && S.files[k].thumb){ S.preview=k; render(); renderAllPages(k); return; }
-  var key="hc_"+t+"_"+k, name=sub.form.docs[k], n=k==="sk"?2:1;
-  if(!S.files[key]){ S.files[key]=dummyFile(k,name,n,docCtxSub(sub)); S.files[key].label=docLabel(k)+" · "+subEmp(sub).nama+(k==="sk"||k==="kk"?" (Data Karyawan)":""); }
-  S.preview=key; render();
+  var key="hc_"+t+"_"+k, name=sub.form.docs[k], n=k==="sk"?2:1, label=docLabel(k)+" · "+subEmp(sub).nama+(k==="sk"||k==="kk"?" (Data Karyawan)":"");
+  openStored("st_"+t+"_"+k, sub.form.paths&&sub.form.paths[k], name, label, function(){
+    if(!S.files[key]){ S.files[key]=dummyFile(k,name,n,docCtxSub(sub)); S.files[key].label=label; }
+    S.preview=key; render(); });
+}
+function blobToFile(key, blob, name, label){
+  return blob.arrayBuffer().then(function(buf){
+    var ty=sniffType(new Uint8Array(buf.slice(0,8)), blob.type);
+    if(ty==="application/pdf"){ S.files[key]={name:name, type:"pdf", data:buf, pages:0, imgs:[], label:label, stored:true}; return renderPdf(key); }
+    return new Promise(function(res){ var r=new FileReader(); r.onload=function(){ S.files[key]={name:name, type:"img", thumb:r.result, pages:1, imgs:[r.result], label:label, stored:true}; res(); }; r.readAsDataURL(new Blob([buf],{type:ty})); });
+  });
+}
+function openStored(key, path, name, label, fallback){
+  var fl=S.files[key];
+  if(fl && fl.stored && fl.thumb){ S.preview=key; render(); if(fl.type==="pdf") renderAllPages(key); return; }
+  if(!path || !SESSION){ fallback(); return; }
+  toast("Memuat file…");
+  stDownload(path).then(function(b){ return blobToFile(key,b,name||String(path).split("/").pop(),label); })
+  .then(function(){ var f2=S.files[key]; if(!f2 || !f2.thumb) throw new Error("kosong"); S.preview=key; render(); if(f2.type==="pdf") renderAllPages(key); })
+  .catch(function(){ fallback(); });
+}
+/* Semua halaman sebuah file (PDF → gambar per halaman, gambar → 1 halaman) */
+function blobImgs(blob){
+  return blob.arrayBuffer().then(function(buf){
+    var ty=sniffType(new Uint8Array(buf.slice(0,8)), blob.type);
+    if(ty!=="application/pdf") return new Promise(function(res){ var r=new FileReader(); r.onload=function(){ res([r.result]); }; r.readAsDataURL(new Blob([buf],{type:ty})); });
+    return pdfDoc({data:buf}).then(function(doc){ var out=[], ch=Promise.resolve(), n=Math.min(doc.numPages,30);
+      for(var i=1;i<=n;i++){ (function(i){ ch=ch.then(function(){ return pageImg(doc,i,1100).then(function(u){ out.push(u); }); }); })(i); }
+      return ch.then(function(){ return out; }); });
+  });
+}
+/* File PO / GR (unggahan PFA): lokal di browser ini → Storage → null (pakai dokumen contoh) */
+function pgFileBlob(t,k){
+  var c=hcCase(t), slot=k==="po"?"pg_po":"pg_gr", d=c[k], fl=S.files[pgKey(t,slot)];
+  if(fl && d && fl.name===d.file && !fl.err) return fileBlob(fl);
+  if(d && d.path) return stDownload(d.path).catch(function(){ return null; });
+  return Promise.resolve(null);
+}
+/* ---------- Print: hanya dokumennya, tanpa tampilan aplikasi ---------- */
+function printHtml(html, title){
+  var f=document.createElement("iframe"); f.setAttribute("aria-hidden","true"); f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  document.body.appendChild(f);
+  var css=[].map.call(document.querySelectorAll("style"),function(x){ return x.textContent; }).join("\n");
+  var d=f.contentDocument;
+  d.open(); d.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(title||"Dokumen")+'</title><style>'+css+
+    '\n@page{size:A4;margin:12mm}html,body{background:#fff!important;margin:0}.paper{box-shadow:none!important;border-radius:0;margin:0 auto!important;page-break-after:always;break-after:page}'+
+    '.tblw{overflow:visible!important}.pimg{display:block;max-width:100%;max-height:270mm;margin:0 auto;page-break-after:always;break-after:page}</style></head><body>'+html+'</body></html>');
+  d.close(); window.__lastPrint={title:title, len:html.length};
+  setTimeout(function(){ try{ if(!window.__noPrint){ f.contentWindow.focus(); f.contentWindow.print(); } }catch(e){} setTimeout(function(){ f.remove(); }, window.__noPrint?200:60000); }, 500);
+}
+var DOC_TITLE = {rab:"RAB", pr:"Purchase Requisition", po:"Purchase Order", gr:"Goods Receipt", pb:"Permohonan Penggantian Biaya", nd:"Nota Dinas ke ATA", spa:"Surat Perintah Perjalanan Dinas Pindah", spb:"Surat Permohonan Perjalanan Dinas Pindah"};
+function canPrint(k){ return (S.role==="oad" && ["pr","po","gr","spa","spb"].indexOf(k)>=0) || (S.role==="hcis" && ["spa","spb"].indexOf(k)>=0); }
+function printDoc(t,k){
+  var title=DOC_TITLE[k]+" "+t;
+  if(k!=="po" && k!=="gr"){ printHtml(paperDoc(t,k,false), title); return; }
+  toast("Menyiapkan cetak…");
+  pgFileBlob(t,k).then(function(b){ return b?blobImgs(b):null; }).catch(function(){ return null; })
+  .then(function(imgs){ printHtml(imgs&&imgs.length?imgs.map(function(u){ return '<img class="pimg" src="'+u+'" alt="">'; }).join(""):paperDoc(t,k,false), title); });
+}
+/* ================= Paket dokumen ATA (satu PDF) =================
+   Urutan: Nota Dinas → Permohonan Penggantian Biaya → PO → GR → PR → RAB → Bukti kelengkapan → Surat Permohonan →
+   Surat Perintah → e-ticket & bukti transaksi → SK Mutasi → Kartu Keluarga → Foto rekening payroll.
+   Dokumen sistem digambar dari HTML (html2canvas); file unggahan diambil dari Storage (PDF/gambar), kalau tidak ada → dokumen contoh. */
+var LIB = {pdf:"https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js", h2c:"https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"};
+function loadLib(src, name){
+  if(window[name]) return Promise.resolve(window[name]);
+  return new Promise(function(res,rej){ var x=document.createElement("script"); x.src=src; x.onload=function(){ window[name]?res(window[name]):rej(new Error(name+" tidak tersedia")); }; x.onerror=function(){ rej(new Error("Library "+name+" gagal dimuat")); }; document.head.appendChild(x); });
+}
+function ckPaper(sub,c){
+  var list=sub.kind==="tpp"?CK_TPP:ckList(sub), kn=sub.tp&&sub.tp.skema==="kantor";
+  var rows2=list.map(function(it,i){ var na=(it.opt && !sub.form.bantuanSekolah)||(it.kantorOnly && !kn), v=c.check[it.k];
+    return '<tr><td>'+(i+1)+'</td><td style="text-align:left">'+esc(it.label)+'</td><td>'+(na?'Tidak berlaku':(v==="tidak"?'Tidak lengkap':'Lengkap'))+'</td><td style="text-align:left">'+esc(c.notes[it.k]||(na?"-":""))+'</td></tr>'; }).join("");
+  return '<div class="paper">'+coHead()+'<hr class="dbl"><div class="ttl" style="margin-top:6px">BUKTI KELENGKAPAN DOKUMEN<br>'+(sub.kind==="tpp"?"TIKET PULANG PERGI":"SPPD MUTASI"+(sub.tp?" & TIKET PULANG PERGI":""))+'</div>'+
+    kv2([["Nomor pengajuan",esc(sub.ticket)+(sub.kind!=="tpp"&&sub.tp?" · "+esc(sub.tp.no):"")],["Nama / NPP",esc(subEmp(sub).nama)+" / "+esc(subEmp(sub).npp)],["Diperiksa oleh","Human Capital Information System"],["Tanggal periksa",esc(c.ckDate||today())]])+
+    '<table class="grid" style="margin-top:10px"><thead><tr><th>No</th><th>Persyaratan</th><th>Hasil</th><th>Catatan</th></tr></thead><tbody>'+rows2+'</tbody></table>'+
+    '<p class="dummy">Pratinjau prototipe · data contoh, bukan dokumen resmi</p></div>';
+}
+function papersToImgs(html){
+  var box=document.createElement("div"); box.style.cssText="position:fixed;left:-13000px;top:0;width:1180px;background:#fff;z-index:-1";
+  box.innerHTML=html; document.body.appendChild(box);
+  [].forEach.call(box.querySelectorAll(".tblw"),function(x){ x.style.overflow="visible"; });
+  var ps=[].slice.call(box.querySelectorAll(".paper")), out=[];
+  return ps.reduce(function(p,el){ return p.then(function(){
+      var land=el.classList.contains("land"); el.style.width=(land?1123:794)+"px"; el.style.boxShadow="none"; el.style.borderRadius="0";
+      return window.html2canvas(el,{scale:1.6, backgroundColor:"#ffffff", logging:false, useCORS:true}).then(function(cv){ out.push({url:cv.toDataURL("image/jpeg",0.82), land:land}); }); }); }, Promise.resolve())
+    .then(function(){ box.remove(); return out; }, function(e){ box.remove(); throw e; });
+}
+function dataBytes(u){ return fetch(u).then(function(r){ return r.arrayBuffer(); }); }
+function pdfAddImg(pdf, bytes, land){
+  var b=new Uint8Array(bytes), ty=sniffType(b);
+  return (ty==="image/png"?pdf.embedPng(b):pdf.embedJpg(b)).then(function(img){
+    var l=land==null?img.width>img.height*1.1:land, sz=l?[841.89,595.28]:[595.28,841.89], m=22, W=sz[0]-2*m, H=sz[1]-2*m, k=Math.min(W/img.width, H/img.height);
+    var pg=pdf.addPage(sz), w=img.width*k, h=img.height*k; pg.drawImage(img,{x:(sz[0]-w)/2, y:sz[1]-m-h, width:w, height:h}); });
+}
+function pdfAddBlob(pdf, blob){
+  return blob.arrayBuffer().then(function(buf){
+    var ty=sniffType(new Uint8Array(buf.slice(0,8)), blob.type);
+    if(ty==="application/pdf") return window.PDFLib.PDFDocument.load(buf,{ignoreEncryption:true}).then(function(src){ return pdf.copyPages(src, src.getPageIndices()); }).then(function(pages){ pages.forEach(function(pg){ pdf.addPage(pg); }); });
+    return pdfAddImg(pdf, buf, null);
+  });
+}
+function pdfAddImgs(pdf, urls, land){ return (urls||[]).reduce(function(p,u){ return p.then(function(){ return dataBytes(u).then(function(b){ return pdfAddImg(pdf,b,land); }); }); }, Promise.resolve()); }
+function pdfAddHtml(pdf, html){ return papersToImgs(html).then(function(list){ return list.reduce(function(p,x){ return p.then(function(){ return dataBytes(x.url).then(function(b){ return pdfAddImg(pdf,b,x.land); }); }); }, Promise.resolve()); }); }
+/* Bagian paket sesuai urutan. fn(pdf) menambahkan halaman. */
+function paketParts(sub,c){
+  var t=sub.ticket, ctx=docCtxSub(sub), parts=[], paths=sub.form.paths||{};
+  function html(label,h){ parts.push({label:label, fn:function(pdf){ return pdfAddHtml(pdf,h); }}); }
+  function file(label,path,fallback){ parts.push({label:label, fn:function(pdf){
+    return (path?stDownload(path).catch(function(){ return null; }):Promise.resolve(null)).then(function(b){ return b?pdfAddBlob(pdf,b).catch(function(){ return fallback(pdf); }):fallback(pdf); }); }}); }
+  function dummy(k,name,n){ return function(pdf){ return pdfAddImgs(pdf, dummyFile(k,name||k,n||1,ctx).imgs, null); }; }
+  html("Nota Dinas ke ATA", paperDoc(t,"nd",false));
+  if(c.pb) html("Permohonan Penggantian Biaya", paperDoc(t,"pb",false));
+  ["po","gr"].forEach(function(k){ parts.push({label:DOC_TITLE[k], fn:function(pdf){ return pgFileBlob(t,k).then(function(b){ return b?pdfAddBlob(pdf,b).catch(function(){ return pdfAddHtml(pdf,paperDoc(t,k,false)); }):pdfAddHtml(pdf,paperDoc(t,k,false)); }); }}); });
+  html("Purchase Requisition", paperDoc(t,"pr",false));
+  html("RAB", paperDoc(t,"rab",false));
+  html("Bukti kelengkapan", ckPaper(sub,c));
+  if(sub.kind!=="tpp"){ html("Surat Permohonan Perjalanan Dinas Pindah", paperDoc(t,"spb",false)); html("Surat Perintah Perjalanan Dinas Pindah", paperDoc(t,"spa",false)); }
+  if(sub.tp){
+    var keys=sub.tp.skema==="kantor"?["tiket_pulang","tiket_pergi","tagihan_travel"]:["tiket_pulang","bukti_pulang","tiket_pergi","bukti_pergi"];
+    keys.forEach(function(k){ if(sub.form.docs[k] || sub.tp.skema==="kantor") file(docLabel(k), paths[k], dummy(k,sub.form.docs[k],1)); });
+  }
+  file("SK Mutasi", null, dummy("sk",sub.form.docs.sk,2));
+  file("Kartu Keluarga", null, dummy("kk",sub.form.docs.kk,1));
+  file("Foto rekening payroll", paths.rek, dummy("rek",sub.form.docs.rek,1));
+  return parts;
+}
+function buildPaket(sub,c){
+  return Promise.all([loadLib(LIB.pdf,"PDFLib"), loadLib(LIB.h2c,"html2canvas")]).then(function(){
+    return window.PDFLib.PDFDocument.create(); }).then(function(pdf){
+    pdf.setTitle("Paket dokumen ATA "+sub.ticket); pdf.setProducer("Prototipe JM-Click (data dummy)");
+    var parts=paketParts(sub,c), i=0;
+    return parts.reduce(function(p,x){ return p.then(function(){ i++; toast("Menyusun paket dokumen ATA… ("+i+"/"+parts.length+") "+x.label); return x.fn(pdf); }); }, Promise.resolve())
+      .then(function(){ return pdf.save(); });
+  }).then(function(bytes){ return new Blob([bytes],{type:"application/pdf"}); });
+}
+function hcPaket(sub,c){
+  if(S.busy) return; S.busy=true; render();
+  var name="Paket_ATA_"+sub.ticket+".pdf", path=sub.npp+"/paket/"+sub.ticket+"/"+name, blob=null, tp=sub.kind==="tpp";
+  buildPaket(sub,c).then(function(b){ blob=b; toast("Mengunggah paket ke Storage…"); return stUpload(path,b); })
+  .then(function(){
+    var body={jenis:"PAKET", nomor:"PAKET-"+sub.ticket, rab_id:tp?null:sub.rabDb.id, rab_tpp_id:tp?sub.rabDb.id:null, referensi_id:(c.nd&&c.nd.dbId)||null, tanggal:isoToday(), nilai:grand(c), status:"Final",
+      dibuat_oleh:HC_USER.npp, dibuat_role:HC_USER.akunRole||S.role, nama_file:name, ukuran_kb:Math.max(1,Math.ceil(blob.size/1024)), diunggah_pada:new Date().toISOString(), path_storage:path};
+    var old=c.paket&&c.paket.dbId;
+    return (old?sb("dokumen_pengadaan?id=eq."+old,{method:"PATCH", prefer:"return=representation", body:body}):sb("dokumen_pengadaan",{method:"POST", prefer:"return=representation", body:body}));
+  }).then(function(r){
+    var row=r&&r[0]; S.busy=false; if(row) sub.pengDb=(sub.pengDb||[]).filter(function(x){ return x&&x.id!==row.id; }).concat([row]);
+    c.paket={no:"PAKET-"+sub.ticket, nama:name, path:path, kb:Math.max(1,Math.ceil(blob.size/1024)), dbId:row&&row.id, tgl:today()};
+    delete S.files["paket_"+sub.ticket]; PAKET_BLOB[sub.ticket]=blob;
+    log("Paket dokumen ATA "+name+" ("+c.paket.kb+" KB) dibuat OAD dan disimpan di Storage.","ok"); toast("Paket dokumen ATA siap."); render();
+  }).catch(function(e){ S.busy=false; try{ console.error("[SPPD] Paket ATA:", e); }catch(x){} S.hcErr=["Paket dokumen ATA gagal dibuat: "+(e&&e.message?e.message:sbErr(e))+"."]; render(); toTop(); });
+}
+var PAKET_BLOB = {};
+function paketBlob(t){ var c=hcCase(t); if(PAKET_BLOB[t]) return Promise.resolve(PAKET_BLOB[t]); if(!c.paket) return Promise.reject(new Error("Paket belum ada")); return stDownload(c.paket.path).then(function(b){ PAKET_BLOB[t]=b; return b; }); }
+function paketView(t){
+  var key="paket_"+t, c=hcCase(t);
+  if(S.files[key] && S.files[key].thumb){ S.preview=key; render(); renderAllPages(key); return; }
+  toast("Memuat paket dokumen ATA…");
+  paketBlob(t).then(function(b){ return blobToFile(key,b,c.paket.nama,"Paket dokumen ATA · "+t); }).then(function(){ S.preview=key; render(); renderAllPages(key); })
+  .catch(function(e){ toast("Paket gagal dibuka: "+(e&&e.message||"")+"."); });
+}
+function paketDownload(t){
+  var c=hcCase(t);
+  paketBlob(t).then(function(b){ var a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=c.paket.nama; document.body.appendChild(a); if(!window.__noPrint) a.click(); window.__lastDownload=c.paket.nama+" "+b.size;
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1500); })
+  .catch(function(e){ toast("Paket gagal diunduh: "+(e&&e.message||"")+"."); });
 }
 /* Tombol "Reset data demo" di halaman login. Semua logika ada di fungsi database reset_demo()
    (supabase-reset-demo.sql): hapus semua transaksi, isi ulang contoh data Excel
@@ -3232,11 +3444,11 @@ function renderModal(){
     var body=imgs.map(function(src,i){ return '<figure class="pgf"><img src="'+src+'" alt="'+esc(lb)+' halaman '+(i+1)+'"><figcaption>Halaman '+(i+1)+' dari '+total+'</figcaption></figure>'; }).join("");
     if(imgs.length<Math.min(total,30)) body+='<p class="sub">Memuat halaman '+(imgs.length+1)+' dari '+total+'…</p>';
     if(total>30) body+='<p class="sub">Pratinjau dibatasi 30 halaman pertama.</p>';
-    md.innerHTML='<div class="modal" data-act="closeprev"><div class="box" role="dialog" aria-label="Pratinjau '+esc(lb)+'"><div class="hd"><div><b>'+esc(lb)+'</b><div class="small muted">'+esc(fl.name)+' · '+total+' halaman'+(fl.type==="dummy"?' · contoh dummy':'')+'</div></div><button class="btn sm" data-act="closeprev">Tutup</button></div><div class="bd">'+body+'</div></div></div>';
+    md.innerHTML='<div class="modal" data-act="closeprev"><div class="box" role="dialog" aria-label="Pratinjau '+esc(lb)+'"><div class="hd"><div><b>'+esc(lb)+'</b><div class="small muted">'+esc(fl.name)+' · '+total+' halaman'+(fl.type==="dummy"?' · contoh dummy':'')+'</div></div><div class="row" style="gap:8px">'+(S.role==="oad"&&/^(st|pgf)_.*_(po|gr|pg_po|pg_gr)$/.test(S.preview)?'<button class="btn sm" data-act="prevprint">Print</button>':'')+'<button class="btn sm" data-act="closeprev">Tutup</button></div></div><div class="bd">'+body+'</div></div></div>';
   } else if(S.hcDoc){
     var dk=S.hcDoc.k, dr=S.hcDoc.draft, nm={rab:"RAB",pr:"Purchase Requisition",po:"Purchase Order",gr:"Goods Receipt",pb:"Permohonan Penggantian Biaya", nd:"Nota Dinas ke ATA", spa:"Surat Perintah Perjalanan Dinas Pindah", spb:"Surat Permohonan Perjalanan Dinas Pindah"}[dk];
     var act={rab:"hcrab",pr:"hcpr",po:"hcpo",gr:"hcgr",pb:"hcpb",nd:"hcnd"}[dk], lab={rab:"Ajukan ke Dept Head",pr:"Buat PR",po:"Buat PO",gr:"Posting GR",pb:"Buat Permohonan",nd:"Buat Nota Dinas"}[dk];
-    md.innerHTML='<div class="modal" data-act="closehcdoc"><div class="box" role="dialog" aria-label="'+(dr?'Pratinjau ':'')+nm+'" style="max-width:'+(dk==="rab"?1240:860)+'px"><div class="hd"><div><b>'+(dr?'Pratinjau ':'')+nm+'</b>'+(dr?' <span class="chip warn">Draf · belum dikirim</span>':'')+'</div><button class="btn sm" data-act="closehcdoc">Tutup</button></div><div class="bd">'+paperDoc(S.hcDoc.t,dk,dr)+'</div>'+
+    md.innerHTML='<div class="modal" data-act="closehcdoc"><div class="box" role="dialog" aria-label="'+(dr?'Pratinjau ':'')+nm+'" style="max-width:'+(dk==="rab"?1240:860)+'px"><div class="hd"><div><b>'+(dr?'Pratinjau ':'')+nm+'</b>'+(dr?' <span class="chip warn">Draf · belum dikirim</span>':'')+'</div><div class="row" style="gap:8px">'+(!dr&&canPrint(dk)?'<button class="btn sm" data-act="hcprint" data-t="'+esc(S.hcDoc.t)+'" data-k="'+dk+'">Print</button>':'')+'<button class="btn sm" data-act="closehcdoc">Tutup</button></div></div><div class="bd">'+paperDoc(S.hcDoc.t,dk,dr)+'</div>'+
       (dr?'<div class="ft"><span class="sub small">Periksa isi dokumen. Nomor dokumen terbit setelah dikirim.</span><button class="btn" data-act="closehcdoc">Kembali, perbaiki</button><button class="btn pri" data-act="'+act+'" data-t="'+esc(S.hcDoc.t)+'">'+lab+'</button></div>':'')+'</div></div>';
   } else if(S.docView){
     md.innerHTML='<div class="modal" data-act="closedv"><div class="box" role="dialog" aria-label="'+esc(S.docView.title)+'" style="max-width:860px"><div class="hd"><div><b>'+esc(S.docView.title)+'</b></div><button class="btn sm" data-act="closedv">Tutup</button></div><div class="bd">'+S.docView.html+'</div></div></div>';
@@ -3348,11 +3560,15 @@ document.addEventListener("click",function(e){
     case "hctab": S.hcTab=t.getAttribute("data-v"); S.hcSel=null; S.hcErr=[]; S.hcDoc=null; render(); break;
     case "hcsel": S.hcSel=t.getAttribute("data-t"); S.hcErr=[]; render(); break;
     case "hcfile": openHcFile(t.getAttribute("data-t"), t.getAttribute("data-k")); break;
+    case "hcprint": printDoc(t.getAttribute("data-t"), t.getAttribute("data-k")); break;
+    case "prevprint": var pf=S.files[S.preview]; if(pf) printHtml((pf.imgs||[pf.thumb]).map(function(u){ return '<img class="pimg" src="'+u+'" alt="">'; }).join(""), pf.label||pf.name); break;
+    case "hcpaketv": paketView(t.getAttribute("data-t")); break;
+    case "hcpaketdl": paketDownload(t.getAttribute("data-t")); break;
     case "hcpgfile": openPgFile(t.getAttribute("data-t"), t.getAttribute("data-k")); break;
     case "hcdoc": S.hcDoc={t:t.getAttribute("data-t"), k:t.getAttribute("data-k")}; render(); break;
     case "hcprev": hcPreview(t.getAttribute("data-t"), t.getAttribute("data-k")); break;
     case "closehcdoc": if(e.target===t || t.tagName==="BUTTON"){ S.hcDoc=null; render(); } break;
-    case "hctix": case "hcpb": case "hcstart": case "hcckok": case "hcrab": case "hcdhok": case "hcdhno": case "hcsendoad": case "hcrecvrab": case "hcpr": case "hcsendpfa": case "hcrecvpr": case "hcpg": case "hcpgdemo": case "hcsendoad2": case "hcnd": case "hcgh": case "hcata": case "hcpt": case "hcpbdh": case "hcpbgh": hcAct(a, t.getAttribute("data-t")); break;
+    case "hctix": case "hcpb": case "hcstart": case "hcckok": case "hcrab": case "hcdhok": case "hcdhno": case "hcsendoad": case "hcrecvrab": case "hcpr": case "hcsendpfa": case "hcrecvpr": case "hcpg": case "hcpgdemo": case "hcsendoad2": case "hcnd": case "hcgh": case "hcata": case "hcpt": case "hcpbdh": case "hcpbgh": case "hcpaket": hcAct(a, t.getAttribute("data-t")); break;
     case "hcbell": go("hcnotif"); refreshSubs(); break;
     case "hcnotif": var hn=S.notifs.filter(function(x){ return x.id===+t.getAttribute("data-id"); })[0]; if(!hn) break; readNotif(hn);
       var hs2=hn.ref&&subBy(hn.ref); if(hs2) hcOpenEmp(hs2.npp||subEmp(hs2).npp, hs2.ticket); else render(); break;
