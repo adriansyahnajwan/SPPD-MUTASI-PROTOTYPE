@@ -983,6 +983,7 @@ function tppCkDefault(sub, it){
 }
 function sbSaveChecklistTpp(sub,c){
   if(sub.id==null) return;
+  CK_TPP.forEach(function(it){ if(!c.check[it.k]) c.check[it.k]=tppCkDefault(sub,it); });
   var rows=CK_TPP.filter(function(it){ return c.check[it.k]!=="oad"; }).map(function(it){
     var na=it.kantorOnly && sub.tp.skema!=="kantor", v=c.check[it.k];
     return {pengajuan_id:null, tpp_id:sub.id, item:it.k, wajib:!na, hasil:na?"Tidak berlaku":(v==="tidak"?"Tidak lengkap":"Lengkap"),
