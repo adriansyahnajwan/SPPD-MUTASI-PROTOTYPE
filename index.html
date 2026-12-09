@@ -859,6 +859,7 @@ var TPP_DOC_LABEL = {tiket_pulang:"E-ticket pulang", bukti_pulang:"Bukti transak
 var CK_TPP = [
   {k:"form_tpp", label:"Form permohonan Tiket PP"},
   {k:"form_sppd", label:"Copy form SPPD Mutasi"},
+  {k:"surat_pernyataan", label:"Surat Pernyataan (tidak ada keluarga ikut pindah)", sps:true, src:"pengajuan SPPD"},
   {k:"sk", label:"SK Mutasi", docs:["sk"], src:"Data Karyawan"},
   {k:"kk", label:"Kartu Keluarga", docs:["kk"], src:"Data Karyawan"},
   {k:"rekening", label:"Foto rekening payroll", docs:["rek"], src:"pengajuan SPPD"},
@@ -891,8 +892,15 @@ function tppSubFromRow(r, loc){
     statusIdx:r.status==="Diajukan"?0:1, tahap:Math.max(0,HC_STAGES.indexOf(r.tahap_hcis)), sk:sk.no_sk, history:[], sppdNo:sp.no_pengajuan,
     emp:{nama:k.nama, npp:sp.npp, unit:k.unit, jabatan:sk.jabatan_baru, level:k.level, grade:k.grade},
     form:{asal:r.asal, tujuan:r.asal, bawa:"tidak", anggota:[], bantuanSekolah:false, docs:docs, paths:paths},
-    tp:tpObj(r),
+    tp:tpObj(r), sps:spsFromSppd(sp, k, sk),
     rabDb:rabRow, pengDb:(rabRow&&rabRow.dokumen_pengadaan)||[], ckDb:r.checklist_kelengkapan||[], skInfo:skInfoOf(sk), kkAll:kkOf(k), kampung:k.kampung_halaman};
+}
+/* Surat Pernyataan dari SPPD terkait (dipakai kasus Tiket PP: checklist, dokumen, paket ATA) */
+function spsFromSppd(sp, k, sk){
+  if(!sp || !sp.id) return null;
+  var bawa=sp.bawa_keluarga?"ya":"tidak", f={telp:sp.no_telp||"", rumahDinas:sp.rumah_dinas==null?"":(sp.rumah_dinas?"ya":"tidak"), bawa:bawa, anggota:famFromRows(sp.pengajuan_keluarga, bawa)};
+  return spsData({sk:{no:sk.no_sk, tgl:sk.tanggal_sk, jabLama:sk.jabatan_lama, jabBaru:sk.jabatan_baru}, emp:{nama:k.nama, npp:sp.npp, unit:k.unit, grade:k.grade},
+    asal:sk.kantor_asal, tujuan:sk.kantor_tujuan, form:f, tgl:sp.diajukan_pada, at:sp.pernyataan_pada||sp.diajukan_pada});
 }
 /* Data Tiket PP untuk halaman staf (sub.tp pada kasus Tiket PP) */
 function tpObj(r){
@@ -968,6 +976,7 @@ function tppCkDefault(sub, it){
   if(it.kantorOnly && !kn) return "na";
   if(it.k==="form_tpp") return "ada";
   if(it.k==="form_sppd") return sub.sppdNo?"ada":"tidak";
+  if(it.k==="surat_pernyataan") return sub.sps && !sub.sps.anggota.some(function(m){ return m.ikut==="ya" && !m.rejected; })?"ada":"tidak";
   if(it.k==="tiket_pp") return d.tiket_pulang && d.tiket_pergi && (kn || (d.bukti_pulang && d.bukti_pergi))?"ada":"tidak";
   return (it.docs||[]).every(function(k){ return d[k]; })?"ada":"tidak";
 }
@@ -1082,7 +1091,8 @@ function tppStageCard(sub,c,e){
     h+='<div class="card stack"><span class="sec">Cek kelengkapan'+tip('Status "Ada" terisi otomatis dari dokumen sistem dan unggahan. Periksa isinya, lalu tandai.')+'</span><div class="tblw"><table class="ftable"><thead><tr><th>No</th><th>Persyaratan Tiket PP</th><th>Status</th><th>Catatan</th></tr></thead><tbody>';
     CK_TPP.forEach(function(it,i){
       var na=it.kantorOnly && !kn, v=c.check[it.k]||tppCkDefault(sub,it); c.check[it.k]=v;
-      var links=(it.docs||[]).filter(function(k){ return sub.form.docs[k]; }).map(function(k){ return ' <button class="link" style="padding:0;font-size:12px" data-act="hcfile" data-t="'+tk+'" data-k="'+k+'">Lihat'+((it.docs||[]).length>1?' '+(k.indexOf("pulang")>0?'pulang':'pergi'):'')+'</button>'; }).join("");
+      var links=(it.docs||[]).filter(function(k){ return sub.form.docs[k]; }).map(function(k){ return ' <button class="link" style="padding:0;font-size:12px" data-act="hcfile" data-t="'+tk+'" data-k="'+k+'">Lihat'+((it.docs||[]).length>1?' '+(k.indexOf("pulang")>0?'pulang':'pergi'):'')+'</button>'; }).join("")+
+        (it.sps&&sub.sps?' <button class="link" style="padding:0;font-size:12px" data-act="hcdoc" data-t="'+tk+'" data-k="sps">Lihat</button>':'');
       h+='<tr><td>'+(i+1)+'</td><td class="n">'+esc(it.label)+(it.src?' <span class="sub small">· '+it.src+'</span>':'')+(it.k==="form_sppd"&&sub.sppdNo?' <span class="sub small">· '+esc(sub.sppdNo)+'</span>':'')+links+'</td><td>'+(na?'<span class="sub small">Tidak perlu</span>':'<select id="ck_'+it.k+'" data-hc="'+tk+'" style="height:34px;width:120px"><option value="ada"'+(v==="ada"?' selected':'')+'>Ada</option><option value="tidak"'+(v==="tidak"?' selected':'')+'>Tidak ada</option></select>')+'</td><td><input type="text" id="ckn_'+it.k+'" data-hc="'+tk+'" value="'+esc(c.notes[it.k]||"")+'" placeholder="Catatan" style="height:34px"'+(na?' disabled':'')+'></td></tr>';
     });
     h+='</tbody></table></div><div class="actions"><button class="btn pri" data-act="hcckok" data-t="'+tk+'"'+(kn&&!t.eticketAt?' disabled title="Terbitkan e-ticket dulu"':'')+'>Lengkap, susun RAB</button></div></div>';
@@ -1767,6 +1777,7 @@ function submitDone(row, snap){
   var t=row.no_pengajuan; delete snap.sizes;
   S.subs.unshift({id:row.id, npp:EMP.npp, tahap:0, ticket:t, created:today()+", "+now(), diajukanISO:row.diajukan_pada||isoToday(), statusIdx:0, sk:SK.no, form:snap, history:[today()],
     tpp:[], emp:{nama:EMP.nama, npp:EMP.npp, jabatan:SK.jabSet, level:EMP.level, grade:EMP.grade}});
+  if(snap.bawa==="tidak"){ var dl=addDays(isoToday(),7); addNotif(EMP.npp, "tpp", "Ajukan Tiket PP paling lambat "+fmtDate(dl), "Tidak ada anggota keluarga ikut pindah (Surat Pernyataan). Batas pengajuan Tiket Pulang Pergi pertama 7 hari setelah SPPD Mutasi diajukan.", t); log("Membuka hak Tiket PP. Batas pengajuan pertama "+fmtDate(dl)+".","info"); }
   S.lastTicket=t; S.hasDraft=false; S.draftAt=null; S.redirected=false; S.form=emptyForm(); S.step=1;
   log("Menerima pengajuan dan menerbitkan nomor pelacakan "+t+".","ok");
   log("Meneruskan pengajuan ke antrian verifikasi HCS (HCIS).","info");
@@ -1866,6 +1877,7 @@ function vHome(){
     '<button class="mi" disabled>'+ic("menu",28)+'Lainnya</button></div></div>';
   h+='<div class="g2"><div class="stack"><div class="sec" style="color:var(--ink);font-weight:600">My Task</div>';
   if(pending && !S.redirected) h+='<button class="task" data-act="sppd"><span><b style="display:block">Lengkapi Form SPPD Mutasi</b><span class="sub">'+esc(SK.no)+' · efektif '+fmtDate(SK.efektif)+'</span></span><span class="go">'+ic("chev",14,3)+'</span></button>';
+  else if(firstPending() && !tppExpired()) h+='<button class="task" data-act="tpp"><span><b style="display:block">Ajukan Tiket Pulang Pergi</b><span class="sub">Paling lambat '+fmtDate(tppDeadline())+' · sisa '+daysLeft(tppDeadline())+' hari</span></span><span class="go">'+ic("chev",14,3)+'</span></button>';
   else h+='<div class="task"><span class="sub">Tidak ada task.</span></div>';
   h+='</div><div class="stack"><div class="sec" style="color:var(--ink);font-weight:600">Pengumuman</div><div class="card"><b style="font-size:13px">SPPD Mutasi kini ada di Travel Management</b></div></div></div>';
   return h;
@@ -1886,14 +1898,16 @@ function vSK(){
   '<div class="card">'+rows(skRows(SK).concat([["Jarak jalur darat",'<span class="dist">'+km(distKm(SK.asal,SK.tujuan))+'</span>']]))+'</div>'+
   '<div class="actions"><button class="btn pri" data-act="sppd">Buka SPPD Mutasi</button></div>';
 }
+/* disabled: true = menyusul; teks = tombol nonaktif dengan pesan singkat */
 function tcard(icn,title,desc,act,badge,disabled){
+  if(typeof disabled==="string") return '<div class="card stack tcard"><div class="row between"><span class="ic" style="width:44px;height:44px">'+ic(icn,22)+'</span>'+(badge||'')+'</div><b style="font-size:15px">'+title+'</b><span class="sub">'+desc+'</span><span class="sub small" style="color:var(--bad,#c0392b)">'+esc(disabled)+'</span><div class="actions" style="border:0;padding:0;margin-top:auto"><button class="btn sm" disabled>Buka</button></div></div>';
   return '<div class="card stack tcard'+(disabled?' off':'')+'"><div class="row between"><span class="ic" style="width:44px;height:44px">'+ic(icn,22)+'</span>'+(badge||'')+'</div><b style="font-size:15px">'+title+'</b><span class="sub">'+desc+'</span><div class="actions" style="border:0;padding:0;margin-top:auto">'+(disabled?'<button class="btn sm" disabled>Menyusul</button>':'<button class="btn sm'+(act==="sppd"?' pri':'')+'" data-act="'+act+'">Buka</button>')+'</div></div>';
 }
 function vTravel(){
   var pending=!submittedForSK() && !S.redirected;
   return hdr("Travel Management","Beranda / Travel Management")+'<div class="g3">'+
     tcard("brief","SPPD Mutasi","Pengajuan & status","sppd",pending?'<span class="chip bad">1 perlu diisi</span>':'')+
-    tcard("ticket","Tiket Pulang Pergi","Pulang–pergi, 1x per triwulan","tpp",tppEligible()?(canTpp()?'<span class="chip ok">Bisa diajukan</span>':'<span class="chip warn">Bisa lagi '+fmtDate(nextTpp())+'</span>'):'')+
+    tcard("ticket","Tiket Pulang Pergi","Pulang–pergi, 1x per triwulan","tpp",tppEligible()?(tppExpired()?'<span class="chip bad">Lewat batas</span>':(firstPending()?'<span class="chip warn">Maks. '+fmtDate(tppDeadline())+'</span>':(canTpp()?'<span class="chip ok">Bisa diajukan</span>':'<span class="chip warn">Bisa lagi '+fmtDate(nextTpp())+'</span>'))):'', subFor(SK.no)?null:tppBlockMsg())+
     tcard("gift","Benefit","Sesuai jabatan","benefit")+
     tcard("guide","Panduan Pengajuan","Cara & syarat pengajuan","panduan")+
     tcard("scale","Referensi Mutasi","SK & Keputusan Direksi","referensi")+
@@ -2115,7 +2129,8 @@ function vSuccess(){
   '<div class="okc">'+ic("check",56,2.5).replace('stroke="currentColor"','stroke="#fff"')+'</div>'+
   '<div class="center"><div class="big">Pengajuan Terkirim</div></div>'+
   '<div class="card">'+rows([["Nomor pelacakan",'<span class="mono">'+esc(S.lastTicket)+'</span>'],["Rute",s?esc(kantorNama(s.form.asal))+' → '+esc(kantorNama(s.form.tujuan)):"-"],["Tanggal",s?esc(s.created):"-"]].concat([["Status",chipFor(0)]]))+'</div>'+
-  '<button class="btn pri block" data-act="detail" data-t="'+esc(S.lastTicket)+'">Lihat Status</button><button class="btn block" data-act="copy">Salin Nomor</button><button class="link" data-act="sppd">Kembali</button></div>';
+  (s&&s.form.bawa==="tidak"?'<div class="alert info"><div class="t">'+ic("ticket",18)+' Berhak Tiket PP · ajukan maks. '+fmtDate(addDays(s.diajukanISO,7))+'</div><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn pri" data-act="tpp">Ajukan Tiket PP</button></div></div>':'')+
+  '<button class="btn '+(s&&s.form.bawa==="tidak"?'':'pri ')+'block" data-act="detail" data-t="'+esc(S.lastTicket)+'">Lihat Status</button><button class="btn block" data-act="copy">Salin Nomor</button><button class="link" data-act="sppd">Kembali</button></div>';
 }
 function vDetail(){
   var s=null; S.subs.forEach(function(x){ if(x.ticket===S.detail) s=x; }); if(!s) return vSppd();
@@ -2162,6 +2177,7 @@ function procTimeline(objek, id, st, finished, createdIso, createdTxt){
 /* ---------- Tiket Pulang Pergi ----------
    Istilah (dokumen resmi): "Pulang" = kantor baru → domisili (berangkat ke keluarga);
    "Pergi" = domisili → kantor baru (kembali bertugas). Urutan selalu Pulang lalu Pergi.
+   Syarat: SPPD Mutasi sudah dikirim + Surat Pernyataan tanpa anggota keluarga ikut pindah.
    Kuota: 1x per triwulan (TW I–IV tahun berjalan). TPP pertama paling lambat 7 hari setelah SPPD diajukan. */
 var TDOCS = {t_tiket_pulang:"E-ticket pulang", t_bukti_pulang:"Bukti transaksi pulang", t_tiket_pergi:"E-ticket pergi", t_bukti_pergi:"Bukti transaksi pergi"};
 /* Alat transportasi → kelas tiket (otomatis, tidak bisa diubah karyawan). Hanya Pesawat Ekonomi & Kereta Eksekutif. */
@@ -2205,11 +2221,20 @@ function twStart(tw,th){ return th+"-"+pad((tw-1)*3+1)+"-01"; }
 function twNextStart(){ var c=twNow(); return c.tw===4?twStart(1,c.th+1):twStart(c.tw+1,c.th); }
 function tppTw(s){ return {tw:s.tw||twOf(s.diajukan), th:s.th||+String(s.diajukan).slice(0,4)}; }
 function usedThisTw(){ var c=twNow(); return S.tpp.subs.some(function(s){ var x=tppTw(s); return x.tw===c.tw && x.th===c.th && s.status!=="Ditolak"; }); }
-function tppEligible(){ var s=subFor(SK.no); return !!(s && s.form.bawa==="tidak"); }
+/* Syarat Tiket PP: SPPD Mutasi sudah dikirim (min. Diajukan) + Surat Pernyataan: tidak ada anggota keluarga ikut pindah */
+function tppEligible(){ var s=subFor(SK.no); return !!(s && s.id!=null && s.form.bawa==="tidak"); }
+function tppBlockMsg(){ var s=subFor(SK.no); if(!s || s.id==null) return "Ajukan SPPD Mutasi terlebih dahulu."; return s.form.bawa==="tidak"?"":"Tidak berhak: ada anggota keluarga yang ikut pindah (Surat Pernyataan)."; }
+/* Tiket PP pertama paling lambat 7 hari setelah SPPD diajukan; kalau lewat, bisa lagi di triwulan berikutnya */
+function tppDeadline(){ var s=subFor(SK.no); return s&&s.diajukanISO?addDays(s.diajukanISO,7):null; }
+function firstPending(){ return tppEligible() && !S.tpp.subs.some(function(x){ return x.status!=="Ditolak"; }); }
+function tppExpired(){
+  var d=tppDeadline(), s=subFor(SK.no); if(!(firstPending() && d && isoToday()>d)) return false;
+  var c=twNow(); return twOf(s.diajukanISO)===c.tw && +s.diajukanISO.slice(0,4)===c.th;
+}
 function daysLeft(iso){ return Math.round((Date.parse(iso+"T00:00:00")-Date.parse(isoToday()+"T00:00:00"))/864e5); }
 function lastTpp(){ var l=null; S.tpp.subs.forEach(function(s){ if(!l || s.diajukan>l) l=s.diajukan; }); return l; }
 function nextTpp(){ return usedThisTw()?twNextStart():null; }
-function canTpp(){ return !usedThisTw(); }
+function canTpp(){ return !tppExpired() && !usedThisTw(); }
 function baseKantor(f){ return SK.tujuan; }
 function routePulang(f){ f=f||S.tf; return (f&&ruteTitik(f.tKantor,f.tDom,"pulang"))||kantorNama(SK.tujuan)+" → "+HOME.nama; }
 function routePergi(f){ f=f||S.tf; return (f&&ruteTitik(f.tKantor,f.tDom,"pergi"))||HOME.nama+" → "+kantorNama(SK.tujuan); }
@@ -2222,6 +2247,14 @@ function sbLoadJarakDom(){
   });
 }
 function checkTppNotif(){
+  /* Pengingat H-2 batas Tiket PP pertama */
+  var d=tppDeadline();
+  if(firstPending() && d && !tppExpired() && daysLeft(d)>=0 && daysLeft(d)<=2 && S.tpp.remindedFor!==d){
+    S.tpp.remindedFor=d; var k=daysLeft(d);
+    var tt="Sisa "+(k===0?"hari ini":k+" hari")+" untuk mengajukan Tiket PP";
+    if(!hasNotif(tt)) addNotif(EMP.npp, "tpp", tt, "Batas pengajuan Tiket Pulang Pergi pertama "+fmtDate(d)+" (7 hari setelah SPPD Mutasi diajukan).", (subFor(SK.no)||{}).ticket);
+    log("Mengirim pengingat batas pengajuan Tiket PP ("+fmtDate(d)+").","info"); return true;
+  }
   /* Notifikasi saat triwulan baru dimulai (sudah pernah mengajukan di triwulan sebelumnya) */
   var c=twNow(), key=c.th+"-"+c.tw, l=lastTpp();
   if(!tppEligible() || !l || usedThisTw() || S.tpp.notifiedFor===key) return false;
@@ -2234,15 +2267,19 @@ function checkTppNotif(){
 function vTppHome(){
   var h=hdr("Tiket Pulang Pergi","Travel Management / Tiket Pulang Pergi");
   if(!tppEligible()){
-    h+='<div class="alert info"><div class="t">'+ic("ticket",18)+' Tersedia setelah SPPD Mutasi tanpa keluarga dikirim</div></div><div class="actions"><button class="btn pri" data-act="sppd">Buka SPPD Mutasi</button></div>';
+    var bm=tppBlockMsg(), noSppd=bm.indexOf("Ajukan")===0;
+    h+='<div class="alert'+(noSppd?' info':'')+'"><div class="t">'+ic(noSppd?"ticket":"warn",18)+' '+esc(bm)+'</div></div><div class="actions" style="border:0;padding:0"><button class="btn" data-act="tppstart" disabled title="'+esc(bm)+'">Ajukan Tiket PP</button>'+(noSppd?'<button class="btn pri" data-act="sppd">Buka SPPD Mutasi</button>':'')+'</div>';
     return h+tppHistory();
   }
   var c=twNow(), n=nextTpp(), ok=canTpp();
   h+='<div class="g3">'+
     '<div class="card stack" style="gap:6px"><span class="sub">Kelayakan</span><span class="chip ok" style="align-self:flex-start">Berhak</span><span class="sub small">Tidak membawa keluarga · '+esc(SK.no)+'</span></div>'+
-    ('<div class="card stack" style="gap:6px"><span class="sub">Kuota (1x per triwulan)</span>'+(ok?'<span class="chip ok" style="align-self:flex-start">Bisa diajukan · '+twLabel(c.tw,c.th)+'</span>':'<span class="chip warn" style="align-self:flex-start">Bisa lagi '+fmtDate(n)+'</span>')+'<span class="sub small">'+(usedThisTw()?'Tiket PP '+twLabel(c.tw,c.th)+' sudah diajukan':'Triwulan berjalan: '+twLabel(c.tw,c.th))+'</span></div>')+
+    (firstPending() && !tppExpired() ? '<div class="card stack" style="gap:6px"><span class="sub">Batas pengajuan pertama</span><span class="chip warn" style="align-self:flex-start">Sisa '+daysLeft(tppDeadline())+' hari</span><span class="sub small">Paling lambat '+fmtDate(tppDeadline())+'</span></div>':
+     tppExpired() ? '<div class="card stack" style="gap:6px"><span class="sub">Batas pengajuan pertama</span><span class="chip bad" style="align-self:flex-start">Lewat batas</span><span class="sub small">Bisa lagi mulai '+fmtDate(twNextStart())+'</span></div>':
+    '<div class="card stack" style="gap:6px"><span class="sub">Kuota (1x per triwulan)</span>'+(ok?'<span class="chip ok" style="align-self:flex-start">Bisa diajukan · '+twLabel(c.tw,c.th)+'</span>':'<span class="chip warn" style="align-self:flex-start">Bisa lagi '+fmtDate(n)+'</span>')+'<span class="sub small">'+(usedThisTw()?'Tiket PP '+twLabel(c.tw,c.th)+' sudah diajukan':'Triwulan berjalan: '+twLabel(c.tw,c.th))+'</span></div>')+
     '<div class="card stack" style="gap:6px"><span class="sub">Domisili</span><b>'+esc(HOME.nama)+'</b><span class="sub small">'+esc(jarakTxt())+' · '+(S.tpp.confirmed?'dikonfirmasi':'belum dikonfirmasi')+'</span></div></div>';
-  if(!ok) h+='<div class="alert" role="alert"><div class="t">'+ic("warn",18)+' '+twLabel(c.tw,c.th)+' sudah diajukan · bisa lagi mulai '+fmtDate(n)+'</div></div>';
+  if(tppExpired()) h+='<div class="alert" role="alert"><div class="t">'+ic("warn",18)+' Lewat batas Tiket PP pertama ('+fmtDate(tppDeadline())+') · bisa lagi mulai '+fmtDate(twNextStart())+'</div></div>';
+  else if(!ok) h+='<div class="alert" role="alert"><div class="t">'+ic("warn",18)+' '+twLabel(c.tw,c.th)+' sudah diajukan · bisa lagi mulai '+fmtDate(n)+'</div></div>';
   h+='<div class="actions" style="border:0;padding:0"><button class="btn pri" data-act="tppstart"'+(ok?'':' disabled')+'>Ajukan Tiket PP</button></div>';
   return h+tppHistory();
 }
@@ -2309,8 +2346,13 @@ function tppSysDocs(){
     S.files[d[0]].label=d[2]+" · diambil dari "+d[4]; });
   return list;
 }
+/* Surat Pernyataan dari pengajuan SPPD (dokumen sistem, bukan file) */
+function tppSpsCard(){
+  var s=subFor(SK.no); if(!s || s.id==null) return '';
+  return '<div class="stack" style="gap:6px"><div class="doclab">Surat Pernyataan</div><div class="file"><span class="fi">DOC</span><span class="grow"><b>Surat Pernyataan '+esc(s.ticket)+'</b><span class="sub small"><span class="chip ok" style="font-size:11px;padding:1px 8px">Dari sistem</span> pengajuan SPPD Mutasi</span></span><button class="btn sm" type="button" data-act="spsview" data-t="'+esc(s.ticket)+'">Lihat</button></div></div>';
+}
 function tppSysCards(){
-  return '<div class="sec">Dokumen terlampir otomatis</div><div class="g3">'+tppSysDocs().map(function(d){
+  return '<div class="sec">Dokumen terlampir otomatis</div><div class="g3">'+tppSpsCard()+tppSysDocs().map(function(d){
     var fx=d[3]?(d[3].split(".").pop()||"").toUpperCase().slice(0,4):"";
     return '<div class="stack" style="gap:6px"><div class="doclab">'+esc(d[2])+'</div>'+(d[3]?'<div class="file"><span class="fi">'+esc(fx)+'</span><span class="grow"><b>'+esc(d[3])+'</b><span class="sub small"><span class="chip ok" style="font-size:11px;padding:1px 8px">Dari sistem</span> '+esc(d[4])+'</span></span><button class="btn sm" type="button" data-act="preview" data-k="'+d[0]+'">Lihat</button></div>':'<div class="file"><span class="grow sub small">Belum tersedia. Hubungi HC.</span></div>')+'</div>';
   }).join("")+'</div>';
@@ -2387,7 +2429,7 @@ function vTppForm(){
   if(S.tstep===2) h+=tppPart2(f)+tppSysCards();
   if(S.tstep===3){
     h+=tppReviewBody(f,'data-act="tedit" data-s="1"');
-    h+='<div class="sec">Dokumen terlampir otomatis</div><div class="card stack">'+tppThumbs(tppSysDocs().filter(function(d){return d[3];}).map(function(d){return d[0];}))+'</div>';
+    h+='<div class="sec">Dokumen terlampir otomatis</div><div class="card stack">'+tppThumbs(tppSysDocs().filter(function(d){return d[3];}).map(function(d){return d[0];}))+'<div class="g3">'+tppSpsCard()+'</div></div>';
     if(!S.treviewOk) h+='<div class="alert info"><div class="t">Data sudah benar?</div><div class="row" style="justify-content:flex-end"><button class="btn" data-act="tedit" data-s="1">Perbaiki</button><button class="btn pri" data-act="tok">Ya, Benar</button></div></div>';
     else h+='<div class="tbar">✓ Data dikonfirmasi</div>';
   }
@@ -2438,7 +2480,8 @@ function vTppValidate(step){
   return e;
 }
 function tppStart(){
-  if(!tppEligible()){ toast("Tiket PP hanya untuk mutasi tanpa membawa keluarga."); go("tpp"); return; }
+  if(!tppEligible()){ toast(tppBlockMsg()); go("tpp"); return; }
+  if(tppExpired()){ toast("Batas pengajuan Tiket PP pertama sudah lewat. Ajukan lagi di triwulan berikutnya."); go("tpp"); return; }
   if(!canTpp()){ toast("Tiket PP baru bisa diajukan lagi mulai "+fmtDate(nextTpp())+"."); go("tpp"); return; }
   S.tf=emptyTpp(); S.tstep=1; S.terrors=[]; S.treviewOk=false;
   log("Membuka form pengajuan Tiket PP. Domisili, lokasi unit kerja, jarak, dan TW diisi otomatis.");
@@ -2450,6 +2493,8 @@ function tppNext(){
   S.terrors=[]; S.tstep++; S.treviewOk=false; render(); toTop();
 }
 function tppSubmit(){
+  if(!tppEligible()){ S.terrors=[tppBlockMsg()]; render(); return; }
+  if(tppExpired()){ S.terrors=["Batas pengajuan Tiket PP pertama ("+fmtDate(tppDeadline())+", 7 hari setelah SPPD Mutasi diajukan) sudah lewat. Ajukan lagi di triwulan berikutnya."]; render(); return; }
   if(!canTpp()){ S.terrors=["Tiket PP hanya bisa diajukan 1x per triwulan. Anda bisa mengajukan lagi mulai "+fmtDate(nextTpp())+"."]; render(); return; }
   var e=vTppValidate(1).concat(vTppValidate(2)); if(e.length){ S.terrors=e; render(); return; }
   var f=S.tf, sub=subFor(SK.no), row=null, c=twNow();

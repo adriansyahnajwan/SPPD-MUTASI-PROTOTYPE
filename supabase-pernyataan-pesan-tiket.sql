@@ -85,3 +85,9 @@ alter table tiket_pp add column posisi text generated always as (case
   when tahap_hcis in ('Pesan tiket','Terima RAB','Buat PR','Buat Nota Dinas','Approval Group Head') then 'oad'
   when tahap_hcis in ('Terima PR','Buat PO & GR') then 'pfa'
   else 'ata' end) stored;
+
+-- ---------- 5. CHECKLIST TIKET PP: SURAT PERNYATAAN ----------
+alter table checklist_kelengkapan drop constraint if exists checklist_kelengkapan_item_check;
+alter table checklist_kelengkapan add constraint checklist_kelengkapan_item_check check (item in
+  ('form','sk','kk','rekening','sekolah_asal','sekolah_baru',                                -- SPPD
+   'form_tpp','form_sppd','surat_pernyataan','tiket_pp','tagihan_travel'));                 -- Tiket PP (+ sk, kk, rekening)
