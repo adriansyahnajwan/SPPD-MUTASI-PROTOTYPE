@@ -272,6 +272,10 @@ div.f{display:flex;flex-direction:column;gap:6px}
 /* Teks label form (label.f & div.f): satu gaya, ikon (i) sebaris; tombol Ya/Tidak setinggi input */
 .f>span:first-child{display:block;font-size:13px;font-weight:600;line-height:18px}
 .f .seg button{height:44px}
+.doctbl{width:100%;border-collapse:collapse;font-size:12.5px}.doctbl th{text-align:left;font-size:11px;font-weight:600;color:var(--muted);padding:4px 6px;border-bottom:1px solid #edf1f5}
+.doctbl td{padding:6px;border-bottom:1px solid #f2f4f7;vertical-align:middle}.doctbl tr:last-child td{border-bottom:0}.doctbl td:first-child{font-weight:600}
+.doctbl .dno{font:11px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--muted)}.doctbl .dact{display:inline-flex;align-items:center;gap:10px}.doctbl .link{padding:0;font-size:12px}
+.icbtn{display:inline-grid;place-items:center;width:26px;height:26px;border:1px solid #dfe4ea;border-radius:8px;background:#fff;color:var(--primary);cursor:pointer}.icbtn:hover{background:#f2f7fb}
 .hero{background:linear-gradient(160deg,var(--navy),var(--primary) 70%,#2f7fbf);color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:18px;padding:40px;text-align:center}
 .hero .disc{background:#fff;border-radius:50%;width:210px;height:210px;display:grid;place-items:center}
 .hero h2{font-size:28px;font-weight:900}
@@ -1143,8 +1147,8 @@ function hcTppBody(sub){
   var kdocs=kn?[]:[["tiket_pulang","E-ticket pulang"],["bukti_pulang","Bukti transaksi pulang"],["tiket_pergi","E-ticket pergi"],["bukti_pergi","Bukti transaksi pergi"]];
   var hdocs=kn?[["tiket_pulang","E-ticket pulang"],["tiket_pergi","E-ticket pergi"],["tagihan_travel","Tagihan travel agent"]]:[];
   var side='<div class="card stack" style="gap:8px"><span class="sec">Data Tiket PP</span>'+rows(data)+'</div>'+
-    (kdocs.length?'<div class="card stack" style="gap:8px"><span class="sec">Dokumen Tiket PP</span>'+docList(sub,kdocs)+'</div>':'')+
-    '<div class="card stack" style="gap:8px"><span class="sec">Dokumen proses</span>'+(hdocs.some(function(d){ return sub.form.docs[d[0]]; })?docList(sub,hdocs):'')+genDocs(c,sub.ticket)+'</div>';
+    (kdocs.concat(hdocs).some(function(d){ return sub.form.docs[d[0]]; })?'<div class="card stack" style="gap:8px"><span class="sec">Dokumen Tiket PP</span>'+docList(sub,kdocs.concat(hdocs))+'</div>':'')+
+    '<div class="card stack" style="gap:8px"><span class="sec">Dokumen pengajuan</span>'+genDocs(c,sub.ticket)+'</div>';
   return hcLayout(sub,c,e,side);
 }
 /* Teks dokumen PR/PO/GR/ND menyesuaikan jenis pengajuan */
@@ -1832,6 +1836,7 @@ var ICON={
   search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
   cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   pin:'<path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+  printer:'<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
   clip:'<path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/>',
   warn:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
   eyeOpen:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -2146,7 +2151,9 @@ function vDetail(){
   var h=hdr("Status Pengajuan",CRUMB_SPPD+" / Detail")+'<div class="card stack" style="gap:6px"><div class="row between"><b class="mono">'+esc(s.ticket)+'</b>'+chipFor(s.statusIdx)+'</div><span class="sub">Diajukan '+esc(s.created)+'</span></div>';
   h+='<div class="g2"><div class="stack"><div class="sec">Proses</div><div class="card">'+procTimeline("pengajuan_sppd",s.id,s.tahap||0,s.statusIdx>=4,s.diajukanISO,s.created)+'</div></div>';
   h+='<div class="stack"><div class="sec">Data Mutasi</div><div class="card">'+rows(sk?skRows(sk):[["Nomor SK",esc(s.sk)]])+'</div></div></div>';
-  if(s.id!=null) h+='<div class="card row between"><span><b>Surat Pernyataan Perjalanan Dinas Mutasi / Pindah</b><span class="sub small" style="display:block">Dikirim '+esc(s.form.pernyataanAt?tsDate(s.form.pernyataanAt):s.created)+'</span></span><button class="btn sm" data-act="spsview" data-t="'+esc(s.ticket)+'">Lihat</button></div>';
+  if(s.id!=null){ var dl=[{nm:"Surat Pernyataan", no:s.ticket, t:s.ticket, view:"spsview", print:"spsprint"}];
+    if(s.spDb && s.spDb.no_perintah) dl.push({nm:"Surat Perintah", no:s.spDb.no_perintah, t:s.ticket, view:"spaview", print:"spaprint"});
+    h+='<div class="card stack" style="gap:8px"><span class="sec">Dokumen pengajuan</span>'+docTable(dl)+'</div>'; }
   return h;
 }
 /* Timeline proses untuk karyawan (SPPD & Tiket PP): langkah sederhana, unit, tanggal, dan petugas dari riwayat_status */
@@ -2801,15 +2808,20 @@ function docBtns(sub){
   DOCS.forEach(function(d){ if(sub.form.docs && sub.form.docs[d.k]) h+='<div class="row between"><span class="small">'+esc(d.label)+(d.auto?' <span class="sub" style="font-size:11px">· Data Karyawan</span>':'')+'</span><button class="link" style="padding:0;font-size:12px" data-act="hcfile" data-t="'+esc(sub.ticket)+'" data-k="'+d.k+'">Lihat</button></div>'; });
   return h+'</div>';
 }
-/* Dokumen proses (RAB, PR, PO, GR, PB, Nota Dinas) + siapa yang membuat */
+/* Dokumen pengajuan: tabel Dokumen | Nomor | Aksi (Lihat + Print), urut sesuai alur; yang belum dibuat tidak tampil */
+function docTable(list){
+  if(!list.length) return '<span class="sub small">Belum ada dokumen yang dibuat.</span>';
+  return '<table class="doctbl"><thead><tr><th>Dokumen</th><th>Nomor</th><th>Aksi</th></tr></thead><tbody>'+list.map(function(x){
+    return '<tr><td>'+x.nm+'</td><td class="dno">'+esc(x.no).replace(/([-.])/g,"$1<wbr>")+'</td><td><span class="dact"><button class="link" data-act="'+x.view+'" data-t="'+esc(x.t)+'"'+(x.k?' data-k="'+x.k+'"':'')+'>Lihat</button>'+
+      '<button class="icbtn" title="Print" aria-label="Print '+x.nm+'" data-act="'+x.print+'" data-t="'+esc(x.t)+'"'+(x.k?' data-k="'+x.k+'"':'')+'>'+ic("printer",16)+'</button></span></td></tr>'; }).join("")+'</tbody></table>';
+}
 function genDocs(c, t){
-  var sb0=subBy(t), items=[["sps","Surat Pernyataan",sb0&&(sb0.sps||(sb0.kind!=="tpp"&&sb0.id!=null))?(sb0.sps?"SPPD "+sb0.sppdNo:sb0.ticket):null,"Karyawan"],["rab","RAB",c.rab&&c.rab.no,"HCIS"],["spa","Surat Perintah",!c.tpp&&c.sp&&c.sp.noA,"Sistem"],["spb","Surat Permohonan Melakukan Perjalanan Dinas",!c.tpp&&c.sp&&c.sp.noB,"HCIS"],["pr","Purchase Requisition",c.pr&&c.pr.no,"OAD"],["po","Purchase Order",c.po&&c.po.no,"PFA"],["gr","Goods Receipt",c.gr&&c.gr.matDoc,"PFA"],["pb","Permohonan Penggantian Biaya",c.pb&&c.pb.no,"HCIS"],["nd","Nota Dinas ke ATA",c.nd&&c.nd.no,"OAD"]].filter(function(x){return x[2];});
-  if(c.paket) items.push(["paket","Paket dokumen ATA",c.paket.nama,"OAD"]);
-  if(!items.length) return '<span class="sub small">Belum ada dokumen yang dibuat.</span>';
-  function lk(act,label,k){ return '<button class="link" style="padding:0;font-size:12px" data-act="'+act+'" data-t="'+esc(t)+'"'+(k?' data-k="'+k+'"':'')+'>'+label+'</button>'; }
-  return '<div class="stack" style="gap:6px">'+items.map(function(x){ var k=x[0];
-    var acts=k==="paket"?lk("hcpaketv","Lihat")+lk("hcpaketdl","Unduh"):lk(k==="po"||k==="gr"?"hcpgfile":"hcdoc","Lihat",k)+(canPrint(k)?lk("hcprint","Print",k):'');
-    return '<div class="row between"><span class="small"><b>'+x[1]+'</b> · '+esc(x[2])+' <span class="sub" style="font-size:11px">· '+x[3]+'</span></span><span class="row" style="gap:10px">'+acts+'</span></div>'; }).join("")+'</div>';
+  var sb0=subBy(t), sps=sb0&&(sb0.sps||(sb0.kind!=="tpp"&&sb0.id!=null))?(sb0.sps?sb0.sppdNo:sb0.ticket):null;
+  var items=[["sps","Surat Pernyataan",sps],["spa","Surat Perintah",!c.tpp&&c.sp&&c.sp.noA],["spb","Surat Permohonan",!c.tpp&&c.sp&&c.sp.noB],["rab","RAB",c.rab&&c.rab.no],
+    ["pr","Purchase Requisition",c.pr&&c.pr.no],["po","Purchase Order",c.po&&c.po.no],["gr","Goods Receipt",c.gr&&c.gr.matDoc],["pb","Permohonan Penggantian Biaya",c.pb&&c.pb.no],
+    ["nd","Nota Dinas",c.nd&&c.nd.no],["paket","Paket dokumen ATA",c.paket&&t]].filter(function(x){ return x[2]; });
+  return docTable(items.map(function(x){ var k=x[0];
+    return {nm:x[1], no:x[2], t:t, k:k, view:k==="paket"?"hcpaketv":(k==="po"||k==="gr"?"hcpgfile":"hcdoc"), print:"hcprint"}; }));
 }
 function docList(sub,list){
   var tk=esc(sub.ticket), have=list.filter(function(d){ return sub.form.docs&&sub.form.docs[d[0]]; });
@@ -2828,7 +2840,7 @@ function hcCur(g){ var list=S.hcTab==="tpp"?g.tpps:g.sppds; return list.filter(f
 function hcSppdBody(sub){
   var e=subEmp(sub), c=hcCase(sub.ticket);
   if(sub.statusIdx>=4 && c.stage<DONE){ c.stage=DONE; }
-  var side='<div class="card stack" style="gap:8px"><span class="sec">Dokumen proses</span>'+genDocs(c,sub.ticket)+'</div>';
+  var side='<div class="card stack" style="gap:8px"><span class="sec">Dokumen pengajuan</span>'+genDocs(c,sub.ticket)+'</div>';
   return hcLayout(sub,c,e,side);
 }
 function vHcCase(){
@@ -3335,9 +3347,12 @@ function printHtml(html, title){
   setTimeout(function(){ try{ if(!window.__noPrint){ f.contentWindow.focus(); f.contentWindow.print(); } }catch(e){} setTimeout(function(){ f.remove(); }, window.__noPrint?200:60000); }, 500);
 }
 var DOC_TITLE = {sps:"Surat Pernyataan Perjalanan Dinas Mutasi / Pindah", rab:"RAB", pr:"Purchase Requisition", po:"Purchase Order", gr:"Goods Receipt", pb:"Permohonan Penggantian Biaya", nd:"Nota Dinas ke ATA", spa:"Surat Perintah Perjalanan Dinas Pindah", spb:"Surat Permohonan Melakukan Perjalanan Dinas"};
-function canPrint(k){ return (S.role==="oad" && ["pr","po","gr","spa","spb","sps"].indexOf(k)>=0) || (S.role==="hcis" && ["spa","spb","sps"].indexOf(k)>=0); }
+function canPrint(k){ return !!DOC_TITLE[k]; }   /* semua dokumen bisa dicetak oleh HCIS, OAD, PFA */
 function printDoc(t,k){
-  var title=DOC_TITLE[k]+" "+t;
+  var title=(DOC_TITLE[k]||"Paket dokumen ATA")+" "+t;
+  if(k==="paket"){ toast("Menyiapkan cetak paket…");   /* PDF paket → gambar per halaman → cetak */
+    paketBlob(t).then(blobImgs).then(function(imgs){ printHtml(imgs.map(function(u){ return '<img class="pimg" src="'+u+'" alt="">'; }).join(""), title); })
+      .catch(function(e){ toast("Paket gagal dicetak: "+(e&&e.message||"")+"."); }); return; }
   if(k!=="po" && k!=="gr"){ printHtml(paperDoc(t,k,false), title); return; }
   toast("Menyiapkan cetak…");
   pgFileBlob(t,k).then(function(b){ return b?blobImgs(b):null; }).catch(function(){ return null; })
@@ -3698,6 +3713,9 @@ document.addEventListener("click",function(e){
     case "preview": S.preview=t.getAttribute("data-k"); render(); renderAllPages(S.preview); break;
     case "spaprev": S.docView={title:"Pratinjau Surat Perintah Perjalanan Dinas Pindah", html:suratA(spDataEmp())}; render(); break;
     case "spsprev": syncBawa(S.form); S.docView={title:"Pratinjau Surat Pernyataan", html:suratPernyataan(spsDataEmp())}; render(); break;
+    case "spsprint": var sx=subBy(t.getAttribute("data-t")); if(sx) printHtml(suratPernyataan(spsDataSub(sx)), "Surat Pernyataan "+sx.ticket); break;
+    case "spaview": case "spaprint": var sy=subBy(t.getAttribute("data-t")); if(sy){ var hy=suratA(spDataSub(sy,{sp:spFromDb(sy.spDb), rabIn:{}}));
+      if(a==="spaprint") printHtml(hy, "Surat Perintah "+sy.ticket); else { S.docView={title:"Surat Perintah "+sy.ticket, html:hy}; render(); } } break;
     case "spsview": var ss=S.subs.filter(function(x){ return x.ticket===t.getAttribute("data-t"); })[0]; if(ss){ S.docView={title:"Surat Pernyataan "+ss.ticket, html:suratPernyataan(spsDataSub(ss))}; render(); } break;
     case "closedv": if(e.target===t || t.tagName==="BUTTON"){ S.docView=null; render(); } break;
     case "closeprev": if(e.target===t || t.tagName==="BUTTON"){ S.preview=null; render(); } break;
