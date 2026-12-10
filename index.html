@@ -2102,7 +2102,7 @@ function vForm(){
         if(f.bantuanSekolah){ h+='<div class="g2">'; DOCS.forEach(function(d){ if(!d.req) h+=docWidget(d); }); h+='</div>'; }
       }
     }
-    if(f.bawa==="tidak" && !f.anggota.some(function(m){ return !m.rejected && !m.ikut; })) h+='<div class="alert info"><div class="t">'+ic("ticket",18)+'Silakan mengisi Form Tiket PP - Maksimal 7 Hari Setelah SPPD Dikirim)</div></div>';
+    if(f.bawa==="tidak" && !f.anggota.some(function(m){ return !m.rejected && !m.ikut; })) h+='<div class="alert info"><div class="t">'+ic("ticket",18)+' Silakan mengisi Form Tiket PP – Maksimal 7 hari setelah mengirim Form SPPD</div></div>';
   }
   var mainBtn = '<button class="btn pri" data-act="next">'+(S.step<3?'Lanjut':'Lanjut ke Review')+'</button>';
   h+='<div class="actions"><button class="btn" data-act="back">'+(S.step>1?'Kembali':'Batal')+'</button><button class="link" data-act="draft">Simpan Draft</button>'+mainBtn+'</div>';
