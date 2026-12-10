@@ -1,7 +1,7 @@
 -- ============================================================
 -- SPPD Mutasi JM-Click · Fungsi reset_demo()
 -- Dipanggil tombol "Reset data demo" di halaman login (POST /rest/v1/rpc/reset_demo).
--- Jalankan SETELAH semua file SQL tahap (tahap1-4, file-kk, tpp1-karyawan, tpp2-hcis, tpp3-titik, alur-oad-pfa, pfa-upload-timeline, karyawan-12408, gabung-surat-paket, pernyataan-pesan-tiket).
+-- Jalankan SETELAH semua file SQL tahap (tahap1-4, file-kk, tpp1-karyawan, tpp2-hcis, tpp3-titik, alur-oad-pfa, pfa-upload-timeline, karyawan-12408, gabung-surat-paket, pernyataan-pesan-tiket, revisi-role).
 -- Setiap kali file tahap baru dijalankan, jalankan ulang file ini.
 -- Cara pakai: Supabase > SQL Editor > New query > paste semua > Run
 --
@@ -45,8 +45,8 @@ begin
   end loop;
 
   -- 2. Contoh data awal (sama dengan Excel). Trigger surat_perintah_otomatis membuat Dokumen A (EB.HM.03.02.1001).
-  insert into pengajuan_sppd (id, no_pengajuan, npp, no_sk, jarak_km, bawa_keluarga, bantuan_sekolah, status, tahap_hcis, diajukan_pada, catatan, no_telp, rumah_dinas, pernyataan_pada) values
-   (2,'SPPD-MTS-2026-00139','10871','SK-MUT/0462/DIR/XI/2026',140,true,true,'Diajukan','Diterima','2026-11-18',null,'081200010871',false,'2026-11-18 09:30+07');
+  insert into pengajuan_sppd (id, no_pengajuan, npp, no_sk, jarak_km, bawa_keluarga, bantuan_sekolah, status, tahap_hcis, diajukan_pada, catatan, no_telp, rumah_dinas, pernyataan_pada, acc_atasan_pada) values
+   (2,'SPPD-MTS-2026-00139','10871','SK-MUT/0462/DIR/XI/2026',140,true,true,'Diajukan','Diterima','2026-11-18',null,'081200010871',false,'2026-11-18 09:30+07','2026-11-18 09:15+07');
 
   insert into dokumen (id, pengajuan_id, tpp_id, jenis, nama_file, tipe_file, ukuran_kb, path_storage, diunggah_pada) values
    (1,2,null,'rekening',    'rekening_payroll_Rina.jpg',   'JPG',240,'10871/sppd/00139/rekening.jpg',    '2026-11-18 09:20+07'),
@@ -55,10 +55,10 @@ begin
   perform setval(pg_get_serial_sequence('dokumen','id'),
                  greatest(coalesce(pg_sequence_last_value(pg_get_serial_sequence('dokumen','id')::regclass),0),(select max(id) from dokumen)));
 
-  -- Surat Pernyataan Rina: suami & anak ikut pindah (status anggota, ikut pindah, keterangan waktu kepindahan)
-  insert into pengajuan_keluarga (id, pengajuan_id, keluarga_id, usia_saat_pengajuan, status, alasan_tolak, anak_ke, status_anggota, ikut_pindah, ket_pindah) values
-   (5,2,5,38,'Diterima',null,null,'Kerja',true,'Bersamaan dengan karyawan'),
-   (6,2,6, 9,'Diterima',null,1,'SD',true,'Akhir semester ganjil');
+  -- Surat Pernyataan Rina: suami & anak ikut pindah (ikut pindah, keterangan waktu kepindahan); No. HP = karyawan.no_hp; sudah di-ACC atasan
+  insert into pengajuan_keluarga (id, pengajuan_id, keluarga_id, usia_saat_pengajuan, status, alasan_tolak, anak_ke, ikut_pindah, ket_pindah) values
+   (5,2,5,38,'Diterima',null,null,true,'Bersamaan dengan karyawan'),
+   (6,2,6, 9,'Diterima',null,1,true,'Akhir semester ganjil');
 
   insert into notifikasi (id, penerima_npp, judul, pesan, referensi, dibaca, dibuat_pada) values
    (1,'10234','SK Mutasi terbit','Silakan isi form SPPD Mutasi.','SK-MUT/0457/DIR/XI/2026',false,'2026-11-12 08:00+07'),
