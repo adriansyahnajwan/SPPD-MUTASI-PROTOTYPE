@@ -269,6 +269,9 @@ input[type=time]{width:100%;height:44px;border:1px solid #dfe4ea;border-radius:1
 .eyebtn:hover{background:var(--soft)}
 .inwrap.pw svg{position:static}
 div.f{display:flex;flex-direction:column;gap:6px}
+/* Teks label form (label.f & div.f): satu gaya, ikon (i) sebaris; tombol Ya/Tidak setinggi input */
+.f>span:first-child{display:block;font-size:13px;font-weight:600;line-height:18px}
+.f .seg button{height:44px}
 .hero{background:linear-gradient(160deg,var(--navy),var(--primary) 70%,#2f7fbf);color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:18px;padding:40px;text-align:center}
 .hero .disc{background:#fff;border-radius:50%;width:210px;height:210px;display:grid;place-items:center}
 .hero h2{font-size:28px;font-weight:900}
@@ -2075,7 +2078,7 @@ function vForm(){
     var d=distKm(f.asal,f.tujuan);
     h+='<div class="g2"><div class="stack"><div class="sec">Data Karyawan</div><div class="card">'+rows([["Nama",esc(EMP.nama)],["NPP",esc(EMP.npp)],["Jabatan setelah",esc(SK.jabSet)],["Nomor SK",esc(SK.no)],["Tanggal efektif",fmtDate(SK.efektif)]])+'</div></div>';
     h+='<div class="sec" style="margin-top:4px">Data Surat Pernyataan</div><div class="card stack"><div class="g2">'+
-      '<label class="f" for="f-telp">No. Tel./HP'+tip("Dari Data Karyawan. Hubungi HC kalau berubah.")+'<input id="f-telp" type="text" readonly value="'+esc(f.telp||"-")+'"></label>'+
+      '<label class="f" for="f-telp"><span>No. Tel./HP'+tip("Dari Data Karyawan. Hubungi HC kalau berubah.")+'</span><input id="f-telp" type="text" readonly value="'+esc(f.telp||"-")+'"></label>'+
       '<div class="f"><span>Menggunakan Rumah Dinas <span class="req">*</span>'+tip("Fasilitas rumah dinas perusahaan di tempat tugas baru.")+'</span><div class="seg"><button data-act="rdinas" data-v="ya" class="'+(f.rumahDinas==="ya"?'on':'')+'">Ya</button><button data-act="rdinas" data-v="tidak" class="'+(f.rumahDinas==="tidak"?'on':'')+'">Tidak</button></div></div></div></div></div>';
     h+='<div class="stack"><div class="sec">Lokasi Kantor</div><div class="card stack">'+
       '<label class="f" for="f-asal">Kantor lama<input id="f-asal" type="text" readonly value="'+esc(kantorNama(f.asal))+'"></label>'+
@@ -2099,7 +2102,7 @@ function vForm(){
         if(f.bantuanSekolah){ h+='<div class="g2">'; DOCS.forEach(function(d){ if(!d.req) h+=docWidget(d); }); h+='</div>'; }
       }
     }
-    if(f.bawa==="tidak" && !f.anggota.some(function(m){ return !m.rejected && !m.ikut; })) h+='<div class="alert info"><div class="t">'+ic("ticket",18)+' Tidak ada anggota keluarga ikut pindah · berhak Tiket PP (ajukan maks. 7 hari setelah SPPD dikirim)</div></div>';
+    if(f.bawa==="tidak" && !f.anggota.some(function(m){ return !m.rejected && !m.ikut; })) h+='<div class="alert info"><div class="t">'+ic("ticket",18)+'Silakan mengisi Form Tiket PP - Maksimal 7 Hari Setelah SPPD Dikirim)</div></div>';
   }
   var mainBtn = '<button class="btn pri" data-act="next">'+(S.step<3?'Lanjut':'Lanjut ke Review')+'</button>';
   h+='<div class="actions"><button class="btn" data-act="back">'+(S.step>1?'Kembali':'Batal')+'</button><button class="link" data-act="draft">Simpan Draft</button>'+mainBtn+'</div>';
